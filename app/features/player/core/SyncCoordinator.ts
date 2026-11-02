@@ -73,14 +73,15 @@ export class SyncCoordinator {
         this.managedSubtitleUrl &&
         !this.video.paused
       ) {
-        const lines = this.subtitles.getActiveLines(
+        // Do not name this `lines` — it shadows `linesEqual` and breaks the RAF loop.
+        const activeLines = this.subtitles.getActiveLines(
           this.video.currentTime,
           this.subtitleDelay,
         );
 
-        if (!linesEqual(lines, lastLines)) {
-          lastLines = lines;
-          this.onSubtitleLines(lines);
+        if (!linesEqual(activeLines, lastLines)) {
+          lastLines = activeLines;
+          this.onSubtitleLines(activeLines);
         }
       }
 

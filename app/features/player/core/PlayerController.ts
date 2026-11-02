@@ -520,6 +520,14 @@ export class PlayerController {
 
     if (this.managedSubtitleEnabled) {
       this.engine?.disableEmbeddedSubtitles();
+
+      if (index < 0) {
+        this.sync.stopSubtitleLoop();
+        this.callbacks.onSubtitleLines([]);
+        return;
+      }
+
+      this.sync.startSubtitleLoop(this.callbacks.onSubtitleLines);
       return;
     }
 

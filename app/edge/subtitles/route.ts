@@ -1,4 +1,5 @@
 import { fetchWithPlaybackTimeout } from "../../lib/playback-fetch";
+import { readLocalPublicMediaText } from "../../lib/local-content-path";
 import { isRateLimited } from "../../lib/simple-rate-limit";
 
 const CORS_HEADERS = {
@@ -82,18 +83,22 @@ export async function GET(request: Request) {
   }
 
   try {
-    const upstream = await fetchWithPlaybackTimeout(src, {
-      headers: { "User-Agent": "Cinema-SubtitleProxy/1.0" },
-    });
+    // Prefer local IIS media roots; the host cannot open cinema.af from itself.
+    const localBody = await readLocalPublicMediaText(src);
+    const rawBody =
+      localBody ??
+      (await (async () => {
+        const upstream = await fetchWithPlaybackTimeout(src, {
+          headers: { "User-Agent": "Cinema-SubtitleProxy/1.0" },
+        });
 
-    if (!upstream.ok) {
-      return new Response("Upstream subtitle fetch failed", {
-        status: upstream.status,
-        headers: CORS_HEADERS,
-      });
-    }
+        if (!upstream.ok) {
+          throw new Error(`Upstream subtitle fetch failed:${upstream.status}`);
+        }
 
-    const rawBody = await upstream.text();
+        return upstream.text();
+      })());
+
     const isSrt = looksLikeSrt(rawBody, src);
     // Convert SRT → WebVTT so native <track> and managed SubtitleEngine both work.
     const body = isSrt ? srtToWebVtt(rawBody) : rawBody;
@@ -106,6 +111,7 @@ export async function GET(request: Request) {
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "max-age=300, private",
         ...(isSrt ? { "X-Cinema-Subtitle-Format": "vtt-from-srt" } : {}),
+        ...(localBody ? { "X-Cinema-Subtitle-Source": "local-disk" } : {}),
       },
     });
   } catch {
