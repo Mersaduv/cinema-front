@@ -1,6 +1,13 @@
 import { apiClient, type ApiResponse } from "./api";
 import type { Role } from "./auth";
 
+export interface AdminUserPermission {
+  id: number;
+  name: string;
+  slug: string;
+  description: string | null;
+}
+
 export interface AdminUser {
   id: number;
   name: string;
@@ -8,6 +15,7 @@ export interface AdminUser {
   status: "active" | "banned";
   created_at: string | null;
   roles: Role[];
+  permissions?: AdminUserPermission[];
 }
 
 export interface AdminRoleOption {
@@ -75,6 +83,16 @@ export interface CreateAdminUserPayload {
   status: "active" | "banned";
 }
 
+export interface UpdateAdminUserPayload {
+  name: string;
+  email: string;
+  password?: string;
+  password_confirmation?: string;
+  role_slug: string;
+  permission_slugs: string[];
+  status: "active" | "banned";
+}
+
 export const adminUsersService = {
   async list(params: {
     search?: string;
@@ -108,5 +126,17 @@ export const adminUsersService = {
 
   async create(payload: CreateAdminUserPayload) {
     return apiClient.post<{ user: AdminUser }>("/admin/users", payload);
+  },
+
+  async show(userId: number) {
+    return apiClient.get<{ user: AdminUser }>(`/admin/users/${userId}`);
+  },
+
+  async update(userId: number, payload: UpdateAdminUserPayload) {
+    return apiClient.put<{ user: AdminUser }>(`/admin/users/${userId}`, payload);
+  },
+
+  async destroy(userId: number) {
+    return apiClient.delete(`/admin/users/${userId}`);
   },
 };

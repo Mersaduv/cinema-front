@@ -110,4 +110,16 @@ export const authService = {
       options?.includePermissions === true ? "?include_permissions=1" : "";
     return apiClient.get<{ user: User }>(`/me${query}`);
   },
+
+  async updateStaffProfile(data: { name: string; email: string }) {
+    return apiClient.patch<{ user: User }>("/me/profile", data);
+  },
+
+  async changeStaffPassword(data: {
+    current_password: string;
+    password: string;
+    password_confirmation: string;
+  }) {
+    return apiClient.post<{ user: User }>("/me/password", data);
+  },
 };

@@ -4,7 +4,7 @@ import { HiOutlineTrash, HiOutlineX } from "react-icons/hi";
 
 type AdminDeleteConfirmModalProps = {
   open: boolean;
-  kind: "movie" | "series" | "collection";
+  kind: "movie" | "series" | "collection" | "user";
   title: string;
   loading?: boolean;
   onConfirm: () => void;
@@ -24,7 +24,13 @@ export default function AdminDeleteConfirmModal({
   }
 
   const kindLabel =
-    kind === "movie" ? "فیلم" : kind === "series" ? "سریال" : "مجموعه";
+    kind === "movie"
+      ? "فیلم"
+      : kind === "series"
+        ? "سریال"
+        : kind === "user"
+          ? "کاربر"
+          : "مجموعه";
 
   return (
     <div

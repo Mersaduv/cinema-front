@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   HiOutlineChevronUp,
+  HiOutlineCog,
   HiOutlineLogout,
   HiOutlineUserCircle,
 } from "react-icons/hi";
@@ -88,10 +90,19 @@ export default function AdminSidebarProfileMenu({
             </div>
           </div>
 
+          <Link
+            href="/admin/profile"
+            onClick={() => setOpen(false)}
+            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-white transition hover:border-white/20 hover:bg-white/[0.08]"
+          >
+            <HiOutlineCog className="h-4 w-4" />
+            ویرایش پروفایل
+          </Link>
+
           <button
             type="button"
             onClick={() => void onLogout()}
-            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-[#f87171]/25 bg-[#f87171]/10 px-4 py-3 text-sm text-[#fecaca] transition hover:border-[#f87171]/40 hover:bg-[#f87171]/15"
+            className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-[#f87171]/25 bg-[#f87171]/10 px-4 py-3 text-sm text-[#fecaca] transition hover:border-[#f87171]/40 hover:bg-[#f87171]/15"
           >
             <HiOutlineLogout className="h-4 w-4" />
             خروج

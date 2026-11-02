@@ -15,6 +15,8 @@ export const ADMIN_PERMISSIONS = {
 
   view_users: "view_users",
   create_users: "create_users",
+  edit_users: "edit_users",
+  delete_users: "delete_users",
 
   view_viewers: "view_viewers",
   create_viewers: "create_viewers",

@@ -36,7 +36,8 @@ export const adminRoutePermissions: AdminRoutePermissionRule[] = [
     ],
   },
   { path: "/admin/users/create", permissions: [ADMIN_PERMISSIONS.create_users] },
-  { path: "/admin/users", permissions: [ADMIN_PERMISSIONS.view_users] },
+  { path: "/admin/users", permissions: [ADMIN_PERMISSIONS.view_users, ADMIN_PERMISSIONS.edit_users] },
+  { path: "/admin/profile", permissions: [ADMIN_PERMISSIONS.view_dashboard] },
   {
     path: "/admin/viewers/create",
     permissions: [ADMIN_PERMISSIONS.create_viewers],
@@ -70,6 +71,14 @@ export function resolveAdminRoutePermissions(pathname: string | null): string[] 
 
   if (/^\/admin\/tickets\/[^/]+/.test(normalized)) {
     return [ADMIN_PERMISSIONS.view_tickets];
+  }
+
+  if (/^\/admin\/users\/\d+/.test(normalized)) {
+    return [ADMIN_PERMISSIONS.edit_users];
+  }
+
+  if (normalized === "/admin/profile") {
+    return [ADMIN_PERMISSIONS.view_dashboard];
   }
 
   const match = [...adminRoutePermissions]

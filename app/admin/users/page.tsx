@@ -5,9 +5,11 @@ import { useCallback, useEffect, useState } from "react";
 import {
   HiOutlineCalendar,
   HiOutlineMail,
+  HiOutlinePencil,
   HiOutlinePlus,
   HiOutlineSearch,
   HiOutlineShieldCheck,
+  HiOutlineTrash,
   HiOutlineUserGroup,
   HiOutlineUserCircle,
 } from "react-icons/hi";
@@ -24,7 +26,9 @@ import AdminPagination from "../../components/admin/AdminPagination";
 import AdminStatCard from "../../components/admin/AdminStatCard";
 import AdminSelect from "../../components/admin/AdminSelect";
 import AdminPermissionGate from "../../components/admin/AdminPermissionGate";
+import AdminDeleteConfirmModal from "../../components/admin/AdminDeleteConfirmModal";
 import { ADMIN_PERMISSIONS } from "../../lib/admin-permissions";
+import { useAuth } from "../../contexts/AuthContext";
 
 const defaultSummary: AdminUsersSummary = {
   total_users: 0,
@@ -70,6 +74,7 @@ function getRoleLabel(roleSlug: string, fallbackName: string) {
 }
 
 export default function AdminUsersPage() {
+  const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [roles, setRoles] = useState<AdminRoleOption[]>([]);
   const [statuses, setStatuses] = useState<AdminStatusOption[]>([]);
@@ -83,6 +88,8 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const roleFilterOptions = [
     {
       value: "",
@@ -167,6 +174,26 @@ export default function AdminUsersPage() {
     setDebouncedSearch("");
     setSelectedRole("");
     setSelectedStatus("");
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) {
+      return;
+    }
+
+    setDeleting(true);
+    setError("");
+
+    const response = await adminUsersService.destroy(deleteTarget.id);
+
+    if (response.success) {
+      setDeleteTarget(null);
+      await loadUsers(pagination.current_page, true);
+    } else {
+      setError(response.message || "حذف کاربر انجام نشد.");
+    }
+
+    setDeleting(false);
   };
 
   const statCards = [
@@ -408,6 +435,35 @@ export default function AdminUsersPage() {
                       </p>
                     </div>
                   </div>
+
+                  <div className="mt-5 flex flex-wrap gap-3">
+                    <AdminPermissionGate permission={ADMIN_PERMISSIONS.edit_users}>
+                      <Link
+                        href={`/admin/users/${user.id}`}
+                        className="inline-flex items-center gap-2 rounded-2xl border border-[#38bdf8]/25 bg-[#38bdf8]/10 px-4 py-2.5 text-sm text-[#7dd3fc] transition hover:bg-[#38bdf8]/16"
+                      >
+                        <HiOutlinePencil className="h-4 w-4" />
+                        ویرایش
+                      </Link>
+                    </AdminPermissionGate>
+
+                    <AdminPermissionGate permission={ADMIN_PERMISSIONS.delete_users}>
+                      <button
+                        type="button"
+                        disabled={currentUser?.id === user.id}
+                        onClick={() => setDeleteTarget(user)}
+                        className="inline-flex items-center gap-2 rounded-2xl border border-[#fb7185]/25 bg-[#fb7185]/10 px-4 py-2.5 text-sm text-[#fecdd3] transition enabled:hover:bg-[#fb7185]/16 disabled:cursor-not-allowed disabled:opacity-40"
+                        title={
+                          currentUser?.id === user.id
+                            ? "نمی‌توانید حساب خودتان را حذف کنید"
+                            : undefined
+                        }
+                      >
+                        <HiOutlineTrash className="h-4 w-4" />
+                        حذف
+                      </button>
+                    </AdminPermissionGate>
+                  </div>
                 </article>
               ))}
             </div>
@@ -419,6 +475,19 @@ export default function AdminUsersPage() {
           </>
         )}
       </section>
+
+      <AdminDeleteConfirmModal
+        open={Boolean(deleteTarget)}
+        kind="user"
+        title={deleteTarget?.name ?? ""}
+        loading={deleting}
+        onConfirm={() => void handleDeleteConfirm()}
+        onCancel={() => {
+          if (!deleting) {
+            setDeleteTarget(null);
+          }
+        }}
+      />
     </div>
   );
 }
