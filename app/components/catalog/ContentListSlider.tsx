@@ -15,9 +15,12 @@ import { HiChevronLeft, HiChevronRight } from "react-icons/hi2";
 import { arrowKeyToDirection, isArrowKey } from "../../lib/tv/focus";
 import { TV_FOCUS_RING_CLASS } from "../../lib/tv/focus";
 import { useIsTvCompat } from "../../hooks/useTvCapabilities";
+import {
+  SLIDER_SLIDE_CLASS,
+  SLIDER_TRACK_GAP_CLASS,
+} from "../../lib/catalog/poster-card-layout";
 
-export const SLIDER_SLIDE_CLASS =
-  "shrink-0 snap-start w-[46%] min-w-[132px] max-w-[168px] sm:w-[31%] sm:max-w-[184px] md:w-[24%] md:max-w-[196px] lg:w-[19%] lg:max-w-[208px] xl:w-[16%] xl:max-w-[220px] 2xl:w-[14%] 2xl:max-w-[232px]";
+export { SLIDER_SLIDE_CLASS };
 
 const DRAG_THRESHOLD_PX = 8;
 const TOUCH_TAP_SLOP_PX = 12;
@@ -491,7 +494,8 @@ export default function ContentListSlider({
         onClickCapture={handleClickCapture}
         className={[
           // snap-proximity on small screens avoids iOS mandatory-snap jump under the finger.
-          "flex gap-4 overflow-x-auto overscroll-x-contain pb-1 [-ms-overflow-style:none] [scrollbar-width:none] snap-x snap-proximity md:snap-mandatory [&::-webkit-scrollbar]:hidden",
+          "flex overflow-x-auto overscroll-x-contain pb-1 [-ms-overflow-style:none] [scrollbar-width:none] snap-x snap-proximity md:snap-mandatory [&::-webkit-scrollbar]:hidden",
+          SLIDER_TRACK_GAP_CLASS,
           "[-webkit-overflow-scrolling:touch] [scroll-behavior:auto] md:[scroll-behavior:smooth]",
           "[&_a]:touch-manipulation [&_img]:pointer-events-none [&_img]:select-none [&_img]:[-webkit-user-drag:none]",
           isDragging ? "cursor-grabbing select-none" : "cursor-grab",

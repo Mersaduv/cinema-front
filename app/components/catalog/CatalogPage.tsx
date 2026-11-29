@@ -10,6 +10,7 @@ import type { CarouselMeta } from "../../types/carousel";
 import { useTvGridColumns } from "../../hooks/useTvGridColumns";
 import { useIsTvCompat } from "../../hooks/useTvCapabilities";
 import { useInfiniteScrollSentinel } from "../../hooks/useInfiniteScrollSentinel";
+import { CATALOG_POSTER_GRID_CLASS } from "../../lib/catalog/poster-card-layout";
 
 export type CatalogInfiniteMeta = Pick<CarouselMeta, "total" | "has_more" | "per_page"> & {
   current_page?: number;
@@ -127,7 +128,7 @@ export default function CatalogPage({
             ) : (
               <div
                 ref={gridRef}
-                className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7"
+                className={CATALOG_POSTER_GRID_CLASS}
                 data-tv-grid="poster"
                 data-tv-cols={isTvCompat ? String(gridCols) : undefined}
               >

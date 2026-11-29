@@ -50,10 +50,11 @@ const IMAGE_BASE_URL = (
   .replace(/\/$/, "");
 
 export const IMAGE_SIZES: Record<ImageUsage, string> = {
+  /* Aligned with --poster-card-width / --poster-grid-min fluid system */
   "poster-grid":
-    "(min-width: 1920px) 274px, (min-width: 1280px) 14.28vw, (min-width: 1024px) 16.66vw, (min-width: 768px) 20vw, (min-width: 640px) 25vw, 33.33vw",
+    "(min-width: 1920px) 225px, (min-width: 1536px) 210px, (min-width: 1280px) 12vw, (min-width: 1024px) 14vw, (min-width: 768px) 18vw, (min-width: 640px) 22vw, 46vw",
   "poster-card":
-    "(min-width: 1280px) 14.28vw, (min-width: 1024px) 16.66vw, (min-width: 768px) 20vw, (min-width: 640px) 25vw, 33.33vw",
+    "(min-width: 1920px) 225px, (min-width: 1280px) 11vw, (min-width: 768px) 18vw, 46vw",
   "hero-backdrop": "100vw",
   "detail-backdrop": "100vw",
   "detail-poster": "(min-width: 1024px) 320px, (min-width: 768px) 280px, 60vw",
@@ -314,7 +315,7 @@ export function pickBlurSrc(
 
 export function getImageSizes(usage: ImageUsage, options?: { isTv?: boolean }): string {
   if (options?.isTv && usage === "poster-grid") {
-    return "(min-width: 1920px) 274px, (min-width: 1280px) 14.28vw, (min-width: 1024px) 16.66vw, (min-width: 768px) 20vw, (min-width: 640px) 25vw, 33.33vw";
+    return IMAGE_SIZES["poster-grid"];
   }
 
   return IMAGE_SIZES[usage];

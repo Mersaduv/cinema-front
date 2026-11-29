@@ -10,6 +10,7 @@ import {
 } from "../../lib/collections/rest";
 import type { PaginationMeta } from "../../lib/catalog/rest";
 import { CatalogPosterGridSkeleton } from "../skeletons/CatalogPageSkeleton";
+import { CATALOG_POSTER_GRID_CLASS } from "../../lib/catalog/poster-card-layout";
 import { CATALOG_LIST_SWR_OPTIONS } from "../../lib/swr/public-cache";
 
 export default function CollectionsClient({
@@ -67,7 +68,7 @@ export default function CollectionsClient({
             هنوز مجموعه‌ای منتشر نشده است.
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7">
+          <div className={CATALOG_POSTER_GRID_CLASS}>
             {items.map((item) => (
               <Link
                 key={item.id}
@@ -85,8 +86,8 @@ export default function CollectionsClient({
                   />
                   <div className="absolute inset-0 bg-black/35 opacity-0 transition group-hover:opacity-100" />
                 </div>
-                <div className="mt-2.5 space-y-1 text-right">
-                  <p className="line-clamp-2 text-sm font-semibold leading-6 text-white">
+                <div className="mt-[var(--poster-title-gap)] space-y-1 text-right">
+                  <p className="line-clamp-2 break-words text-[var(--poster-title-size)] font-semibold leading-[var(--poster-title-leading)] text-white">
                     {item.name}
                   </p>
                   <p className="text-xs text-[#f8d977]/70">

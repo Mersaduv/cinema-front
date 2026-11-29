@@ -10,6 +10,11 @@ import {
   SeriesStackShell,
   isSeriesCatalogHref,
 } from "./SeriesPosterStack";
+import {
+  POSTER_SHELL_CLASS,
+  POSTER_TITLE_CLASS,
+  POSTER_TITLE_TEXT_CLASS,
+} from "../../lib/catalog/poster-card-layout";
 
 function formatRating(value: number | null | undefined): string | null {
   if (value == null || Number.isNaN(value)) {
@@ -78,9 +83,7 @@ export default function CatalogPosterCard({
   const posterShell = (
     <div
       data-tv-poster-shell
-      className={`relative aspect-[2/3] overflow-hidden rounded-xl bg-[#12161f] shadow-[0_12px_28px_rgba(0,0,0,0.35)] ${
-        isSeries ? "z-[1]" : ""
-      }`}
+      className={`${POSTER_SHELL_CLASS} ${isSeries ? "z-[1]" : ""}`}
     >
       <PosterImage
         title={item.title}
@@ -163,8 +166,8 @@ export default function CatalogPosterCard({
     >
       {isSeries ? <SeriesStackShell>{posterShell}</SeriesStackShell> : posterShell}
 
-      <div className="mt-2.5 text-right">
-        <p className="line-clamp-2 text-sm font-semibold leading-6 text-white">
+      <div className={POSTER_TITLE_CLASS}>
+        <p className={POSTER_TITLE_TEXT_CLASS} title={item.title}>
           {item.title}
         </p>
       </div>

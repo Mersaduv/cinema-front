@@ -7,6 +7,7 @@ import useSWR from "swr";
 import { HiMagnifyingGlass, HiOutlineFilm } from "react-icons/hi2";
 import { MdOutlineTv } from "react-icons/md";
 import CatalogPosterCard from "../catalog/CatalogPosterCard";
+import { CATALOG_POSTER_GRID_CLASS } from "../../lib/catalog/poster-card-layout";
 import { fetchSearchResults } from "../../lib/search/rest";
 
 const SUGGESTIONS = [
@@ -197,14 +198,6 @@ function SearchPageInner() {
   );
 }
 
-function splitIntoColumns<T>(items: T[], columnCount: number): T[][] {
-  const columns = Array.from({ length: columnCount }, () => [] as T[]);
-  items.forEach((item, index) => {
-    columns[index % columnCount].push(item);
-  });
-  return columns;
-}
-
 function SearchResultColumn({
   kind,
   items,
@@ -222,7 +215,6 @@ function SearchResultColumn({
   const title = isMovie ? "فیلم‌ها" : "سریال‌ها";
   const basePath = isMovie ? "/movies" : "/series";
   const Icon = isMovie ? HiOutlineFilm : MdOutlineTv;
-  const columns = splitIntoColumns(items, 2);
 
   return (
     <div className="min-w-0 xl:col-span-2">
@@ -253,17 +245,13 @@ function SearchResultColumn({
           {isMovie ? "فیلمی یافت نشد." : "سریالی یافت نشد."}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-6 md:gap-x-4 md:gap-y-7">
-          {columns.map((columnItems, columnIndex) => (
-            <div key={`${kind}-col-${columnIndex}`} className="flex min-w-0 flex-col gap-6 md:gap-7">
-              {columnItems.map((item) => (
-                <CatalogPosterCard
-                  key={`${kind}-${item.id}`}
-                  item={{ ...item, catalogKind: isMovie ? "movie" : "series" }}
-                  href={`${basePath}/${item.slug}`}
-                />
-              ))}
-            </div>
+        <div className={CATALOG_POSTER_GRID_CLASS}>
+          {items.map((item) => (
+            <CatalogPosterCard
+              key={`${kind}-${item.id}`}
+              item={{ ...item, catalogKind: isMovie ? "movie" : "series" }}
+              href={`${basePath}/${item.slug}`}
+            />
           ))}
         </div>
       )}

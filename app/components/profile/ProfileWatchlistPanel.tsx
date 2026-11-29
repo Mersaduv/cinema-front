@@ -2,14 +2,30 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { HiOutlineBookmark, HiOutlineTrash, HiMiniPlay } from "react-icons/hi2";
-import { PosterImage } from "../images";
-import { SeriesStackShell } from "../catalog/SeriesPosterStack";
+import { HiOutlineBookmark, HiOutlineTrash } from "react-icons/hi2";
+import CatalogPosterCard from "../catalog/CatalogPosterCard";
+import CatalogPosterCardSkeleton from "../catalog/CatalogPosterCardSkeleton";
+import { CATALOG_POSTER_GRID_CLASS } from "../../lib/catalog/poster-card-layout";
+import type { CatalogListItem } from "../../lib/catalog/rest";
 import {
   listWatchlist,
   removeFromWatchlist,
   type WatchlistItem,
 } from "../../lib/watchlist";
+
+function toCatalogItem(item: WatchlistItem): CatalogListItem {
+  return {
+    id: item.id,
+    title: item.title,
+    slug: item.slug,
+    synopsis: null,
+    release_year: item.release_year ?? null,
+    poster_url: item.poster_url ?? null,
+    catalogKind: item.kind,
+    content_type: item.kind,
+    details: { genres: [] },
+  };
+}
 
 export default function ProfileWatchlistPanel({
   userId,
@@ -32,19 +48,9 @@ export default function ProfileWatchlistPanel({
     return (
       <div className="space-y-4">
         <div className="inline-flex h-4 w-56 animate-pulse rounded bg-white/10" />
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <div
-              key={`watchlist-skeleton-${index}`}
-              className="overflow-hidden rounded-xl border border-[#2f2f2f] bg-[#1f1f1f]"
-            >
-              <div className="aspect-[2/3] animate-pulse bg-white/10" />
-              <div className="space-y-3 p-4">
-                <div className="h-4 w-3/4 animate-pulse rounded bg-white/10" />
-                <div className="h-3 w-1/4 animate-pulse rounded bg-white/10" />
-                <div className="h-10 w-full animate-pulse rounded bg-white/10" />
-              </div>
-            </div>
+        <div className={CATALOG_POSTER_GRID_CLASS}>
+          {Array.from({ length: 8 }).map((_, index) => (
+            <CatalogPosterCardSkeleton key={`watchlist-skeleton-${index}`} />
           ))}
         </div>
       </div>
@@ -90,83 +96,26 @@ export default function ProfileWatchlistPanel({
         {items.length.toLocaleString("en-US")} مورد در لیست «بعداً ببینم» شما
       </p>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className={CATALOG_POSTER_GRID_CLASS}>
         {items.map((item) => {
           const href = `/${item.kind === "movie" ? "movies" : "series"}/${item.slug}`;
-          const yearLabel =
-            item.release_year != null ? String(item.release_year) : null;
-          const isSeries = item.kind === "series";
 
           return (
-            <article
-              key={`${item.kind}-${item.id}`}
-              className="overflow-hidden rounded-xl border border-[#2f2f2f] bg-[#1f1f1f]"
-            >
-              <div className="relative">
-                {isSeries ? (
-                  <SeriesStackShell>
-                    <div className="relative z-[1] aspect-[2/3] overflow-hidden rounded-xl bg-[#12161f] shadow-[0_12px_28px_rgba(0,0,0,0.35)]">
-                      <Link href={href} className="block h-full">
-                        <PosterImage
-                          title={item.title}
-                          src={item.poster_url}
-                          usage="poster-card"
-                          loading="lazy"
-                        />
-                      </Link>
-                      <span className="absolute top-2 right-2 rounded-md bg-black/75 px-2 py-1 text-xs font-semibold text-white">
-                        سریال
-                      </span>
-                    </div>
-                  </SeriesStackShell>
-                ) : (
-                  <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-[#12161f]">
-                    <Link href={href} className="block h-full">
-                      <PosterImage
-                        title={item.title}
-                        src={item.poster_url}
-                        usage="poster-card"
-                        loading="lazy"
-                      />
-                    </Link>
-                    <span className="absolute top-2 right-2 rounded-md bg-black/75 px-2 py-1 text-xs font-semibold text-white">
-                      فیلم
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-3 p-4">
-                <div>
-                  <h3 className="line-clamp-2 text-base font-bold leading-7 text-white">
-                    <Link href={href} className="transition hover:text-[#f5c518]">
-                      {item.title}
-                    </Link>
-                  </h3>
-                  {yearLabel ? (
-                    <p className="mt-1 text-sm text-gray-400">{yearLabel}</p>
-                  ) : null}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Link
-                    href={href}
-                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#f5c518] px-3 py-2.5 text-sm font-bold text-[#12100a] transition hover:bg-[#e8bb0d]"
-                  >
-                    مشاهده
-                    <HiMiniPlay className="h-4 w-4" />
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => handleRemove(item)}
-                    aria-label={`حذف ${item.title} از لیست`}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#3a3a3a] text-gray-400 transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300"
-                  >
-                    <HiOutlineTrash className="h-5 w-5" />
-                  </button>
-                </div>
-              </div>
-            </article>
+            <div key={`${item.kind}-${item.id}`} className="group/watch relative min-w-0">
+              <CatalogPosterCard
+                item={toCatalogItem(item)}
+                href={href}
+                forceSeries={item.kind === "series"}
+              />
+              <button
+                type="button"
+                onClick={() => handleRemove(item)}
+                aria-label={`حذف ${item.title} از لیست`}
+                className="absolute top-2 left-2 z-30 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-black/70 text-white/80 opacity-100 shadow-lg backdrop-blur-sm transition hover:border-red-500/40 hover:bg-red-500/20 hover:text-red-200 sm:opacity-0 sm:group-hover/watch:opacity-100 sm:group-focus-within/watch:opacity-100"
+              >
+                <HiOutlineTrash className="h-4 w-4" />
+              </button>
+            </div>
           );
         })}
       </div>

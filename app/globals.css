@@ -7,6 +7,45 @@
   --accent-hover: #e8bb0d;
   --accent-soft: #f8d977;
   --accent-foreground: #12100a;
+
+  /* Poster card system — fixed fallbacks for older TV browsers (no clamp) */
+  --poster-card-width: 168px;
+  --poster-rail-gap: 16px;
+  --poster-grid-min: 148px;
+  --poster-grid-row-gap: 2rem;
+  --poster-title-gap: 0.625rem;
+  --poster-title-size: 0.875rem;
+  --poster-title-leading: 1.5rem;
+}
+
+@supports (width: clamp(1px, 2vw, 3px)) {
+  :root {
+    /* Rails: grow with viewport, cap on ultrawide / 4K content column */
+    --poster-card-width: clamp(140px, 11vw, 225px);
+    --poster-rail-gap: clamp(10px, 1vw, 18px);
+    /* Catalog grids: denser auto-fill without oversized cards */
+    --poster-grid-min: clamp(140px, 11.5vw, 210px);
+    --poster-grid-row-gap: clamp(1.5rem, 2vw, 2.25rem);
+    --poster-title-size: clamp(0.8125rem, 0.75rem + 0.2vw, 0.9375rem);
+    --poster-title-leading: clamp(1.35rem, 1.25rem + 0.25vw, 1.55rem);
+  }
+}
+
+/* Shared catalog / search / collection poster grid */
+.catalog-poster-grid {
+  display: grid;
+  column-gap: var(--poster-rail-gap);
+  row-gap: var(--poster-grid-row-gap);
+  grid-template-columns: repeat(auto-fill, minmax(var(--poster-grid-min), 1fr));
+}
+
+@supports (width: min(1px, 2px)) {
+  .catalog-poster-grid {
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(min(100%, var(--poster-grid-min)), 1fr)
+    );
+  }
 }
 
 @theme inline {

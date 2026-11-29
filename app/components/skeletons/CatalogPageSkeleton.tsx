@@ -1,5 +1,6 @@
-const GRID_CLASS =
-  "grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7";
+import { CATALOG_POSTER_GRID_CLASS } from "../../lib/catalog/poster-card-layout";
+
+const GRID_CLASS = CATALOG_POSTER_GRID_CLASS;
 
 function Shimmer({ className }: { className: string }) {
   return <div className={`animate-pulse rounded-xl bg-white/[0.08] ${className}`} />;
