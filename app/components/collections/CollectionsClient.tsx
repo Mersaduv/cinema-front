@@ -10,7 +10,12 @@ import {
 } from "../../lib/collections/rest";
 import type { PaginationMeta } from "../../lib/catalog/rest";
 import { CatalogPosterGridSkeleton } from "../skeletons/CatalogPageSkeleton";
-import { CATALOG_POSTER_GRID_CLASS } from "../../lib/catalog/poster-card-layout";
+import {
+  CATALOG_POSTER_GRID_CLASS,
+  MOVIE_SECTION_CLASS,
+  POSTER_TITLE_CLASS,
+  POSTER_TITLE_TEXT_CLASS,
+} from "../../lib/catalog/poster-card-layout";
 import { CATALOG_LIST_SWR_OPTIONS } from "../../lib/swr/public-cache";
 
 export default function CollectionsClient({
@@ -54,7 +59,7 @@ export default function CollectionsClient({
         </div>
       </section>
 
-      <section className="mx-auto max-w-[1820px] px-4 py-10 md:px-7">
+      <section className={`${MOVIE_SECTION_CLASS} mx-auto px-4 py-10 md:px-7`}>
         {fetchError ? (
           <div className="mb-6 rounded-2xl border border-[#fb7185]/25 bg-[#fb7185]/10 px-4 py-3 text-sm text-[#fecdd3]">
             {fetchError}
@@ -86,8 +91,8 @@ export default function CollectionsClient({
                   />
                   <div className="absolute inset-0 bg-black/35 opacity-0 transition group-hover:opacity-100" />
                 </div>
-                <div className="mt-[var(--poster-title-gap)] space-y-1 text-right">
-                  <p className="line-clamp-2 break-words text-[var(--poster-title-size)] font-semibold leading-[var(--poster-title-leading)] text-white">
+                <div className={`${POSTER_TITLE_CLASS} space-y-1`}>
+                  <p className={POSTER_TITLE_TEXT_CLASS}>
                     {item.name}
                   </p>
                   <p className="text-xs text-[#f8d977]/70">

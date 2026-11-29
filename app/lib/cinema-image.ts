@@ -50,11 +50,11 @@ const IMAGE_BASE_URL = (
   .replace(/\/$/, "");
 
 export const IMAGE_SIZES: Record<ImageUsage, string> = {
-  /* Aligned with --poster-card-width / --poster-grid-min fluid system */
+  /* Aligned with cqw poster system (~13.2% desktop / ~22% tablet / ~42% mobile) */
   "poster-grid":
-    "(min-width: 1920px) 225px, (min-width: 1536px) 210px, (min-width: 1280px) 12vw, (min-width: 1024px) 14vw, (min-width: 768px) 18vw, (min-width: 640px) 22vw, 46vw",
+    "(min-width: 1200px) 13.2vw, (min-width: 700px) 22vw, 42vw",
   "poster-card":
-    "(min-width: 1920px) 225px, (min-width: 1280px) 11vw, (min-width: 768px) 18vw, 46vw",
+    "(min-width: 1200px) 13.2vw, (min-width: 700px) 22vw, 42vw",
   "hero-backdrop": "100vw",
   "detail-backdrop": "100vw",
   "detail-poster": "(min-width: 1024px) 320px, (min-width: 768px) 280px, 60vw",

@@ -10,7 +10,10 @@ import type { CarouselMeta } from "../../types/carousel";
 import { useTvGridColumns } from "../../hooks/useTvGridColumns";
 import { useIsTvCompat } from "../../hooks/useTvCapabilities";
 import { useInfiniteScrollSentinel } from "../../hooks/useInfiniteScrollSentinel";
-import { CATALOG_POSTER_GRID_CLASS } from "../../lib/catalog/poster-card-layout";
+import {
+  CATALOG_POSTER_GRID_CLASS,
+  MOVIE_SECTION_CLASS,
+} from "../../lib/catalog/poster-card-layout";
 
 export type CatalogInfiniteMeta = Pick<CarouselMeta, "total" | "has_more" | "per_page"> & {
   current_page?: number;
@@ -76,7 +79,7 @@ export default function CatalogPage({
 
   return (
     <div className="min-h-screen bg-[#05070b] text-white">
-      <section className="mx-auto w-full max-w-[1820px] px-4 py-6 md:px-7 md:py-8">
+      <section className={`${MOVIE_SECTION_CLASS} mx-auto w-full px-4 py-6 md:px-7 md:py-8`}>
         {latestSliderSlot ? (
           <div key="catalog-latest-slider">{latestSliderSlot}</div>
         ) : (

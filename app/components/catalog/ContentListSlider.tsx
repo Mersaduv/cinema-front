@@ -494,8 +494,9 @@ export default function ContentListSlider({
         onClickCapture={handleClickCapture}
         className={[
           // snap-proximity on small screens avoids iOS mandatory-snap jump under the finger.
-          "flex overflow-x-auto overscroll-x-contain pb-1 [-ms-overflow-style:none] [scrollbar-width:none] snap-x snap-proximity md:snap-mandatory [&::-webkit-scrollbar]:hidden",
+          // Width/gap come from .movie-rail-track + .movie-rail-slide (cqw) — never flex-grow.
           SLIDER_TRACK_GAP_CLASS,
+          "overflow-x-auto overscroll-x-contain pb-1 [-ms-overflow-style:none] [scrollbar-width:none] snap-x snap-proximity md:snap-mandatory [&::-webkit-scrollbar]:hidden",
           "[-webkit-overflow-scrolling:touch] [scroll-behavior:auto] md:[scroll-behavior:smooth]",
           "[&_a]:touch-manipulation [&_img]:pointer-events-none [&_img]:select-none [&_img]:[-webkit-user-drag:none]",
           isDragging ? "cursor-grabbing select-none" : "cursor-grab",

@@ -7,7 +7,10 @@ import useSWR from "swr";
 import { HiMagnifyingGlass, HiOutlineFilm } from "react-icons/hi2";
 import { MdOutlineTv } from "react-icons/md";
 import CatalogPosterCard from "../catalog/CatalogPosterCard";
-import { CATALOG_POSTER_GRID_CLASS } from "../../lib/catalog/poster-card-layout";
+import {
+  CATALOG_POSTER_GRID_CLASS,
+  MOVIE_SECTION_CLASS,
+} from "../../lib/catalog/poster-card-layout";
 import { fetchSearchResults } from "../../lib/search/rest";
 
 const SUGGESTIONS = [
@@ -128,7 +131,7 @@ function SearchPageInner() {
         </div>
       </section>
 
-      <section className="mx-auto w-full max-w-[1820px] px-4 py-10 md:px-7">
+      <section className={`${MOVIE_SECTION_CLASS} mx-auto w-full px-4 py-10 md:px-7`}>
         {error ? (
           <div className="mb-6 rounded-2xl border border-[#fb7185]/25 bg-[#fb7185]/10 px-4 py-3 text-sm text-[#fecdd3]">
             {error}

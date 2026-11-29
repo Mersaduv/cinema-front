@@ -4,6 +4,7 @@ import { useMemo, useRef } from "react";
 import CatalogPosterCard from "../catalog/CatalogPosterCard";
 import CatalogPosterCardSkeleton from "../catalog/CatalogPosterCardSkeleton";
 import ContentListSlider, { SLIDER_SLIDE_CLASS } from "../catalog/ContentListSlider";
+import { MOVIE_SECTION_CLASS } from "../../lib/catalog/poster-card-layout";
 import { useCarouselRail } from "../../hooks/useCarouselRail";
 import { useCarouselSentinel } from "../../hooks/useCarouselSentinel";
 import { useSequentialLoadGate } from "../../hooks/useSequentialLoadGate";
@@ -99,7 +100,7 @@ export default function HomeCatalogRail({
 
   return (
     <section
-      className="space-y-4"
+      className={`${MOVIE_SECTION_CLASS} space-y-4`}
       dir="rtl"
       role="region"
       aria-label={title}

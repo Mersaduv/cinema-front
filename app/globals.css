@@ -7,44 +7,131 @@
   --accent-hover: #e8bb0d;
   --accent-soft: #f8d977;
   --accent-foreground: #12100a;
-
-  /* Poster card system — fixed fallbacks for older TV browsers (no clamp) */
-  --poster-card-width: 168px;
-  --poster-rail-gap: 16px;
-  --poster-grid-min: 148px;
-  --poster-grid-row-gap: 2rem;
-  --poster-title-gap: 0.625rem;
-  --poster-title-size: 0.875rem;
-  --poster-title-leading: 1.5rem;
 }
 
-@supports (width: clamp(1px, 2vw, 3px)) {
-  :root {
-    /* Rails: grow with viewport, cap on ultrawide / 4K content column */
-    --poster-card-width: clamp(140px, 11vw, 225px);
-    --poster-rail-gap: clamp(10px, 1vw, 18px);
-    /* Catalog grids: denser auto-fill without oversized cards */
-    --poster-grid-min: clamp(140px, 11.5vw, 210px);
-    --poster-grid-row-gap: clamp(1.5rem, 2vw, 2.25rem);
-    --poster-title-size: clamp(0.8125rem, 0.75rem + 0.2vw, 0.9375rem);
-    --poster-title-leading: clamp(1.35rem, 1.25rem + 0.25vw, 1.55rem);
-  }
+/**
+ * Full-width movie/series section container.
+ * Card width is a stable % of THIS container (cqw), not leftover flex/grid space.
+ * No fixed-pixel max-width — required for 25% browser zoom / ultra-wide CSS viewports.
+ */
+.movie-section {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  container-name: movie-section;
+  container-type: inline-size;
 }
 
-/* Shared catalog / search / collection poster grid */
+/* Safe fallbacks (also used when ContentListSlider hosts non-poster rails) */
+.movie-rail-track {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.75rem;
+}
+
+.movie-rail-slide {
+  box-sizing: border-box;
+  flex: 0 0 42%;
+  width: 42%;
+  min-width: 42%;
+  max-width: 42%;
+  scroll-snap-align: start;
+}
+
 .catalog-poster-grid {
   display: grid;
-  column-gap: var(--poster-rail-gap);
-  row-gap: var(--poster-grid-row-gap);
-  grid-template-columns: repeat(auto-fill, minmax(var(--poster-grid-min), 1fr));
+  justify-content: start;
+  column-gap: 0.75rem;
+  row-gap: 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(42%, 42%));
 }
 
-@supports (width: min(1px, 2px)) {
-  .catalog-poster-grid {
-    grid-template-columns: repeat(
-      auto-fill,
-      minmax(min(100%, var(--poster-grid-min)), 1fr)
-    );
+.movie-poster-title {
+  margin-top: 0.625rem;
+  text-align: right;
+}
+
+.movie-poster-title-text {
+  font-size: 0.875rem;
+  line-height: 1.5rem;
+}
+
+/*
+ * cqw sizing ONLY inside .movie-section so zoom/ultrawide scale with the
+ * full-width section — never clamped by fixed px max-widths.
+ */
+@supports (width: 1cqw) {
+  @container movie-section (max-width: 699px) {
+    .movie-rail-track {
+      gap: 2.4cqw;
+    }
+
+    .movie-rail-slide {
+      flex: 0 0 42cqw;
+      width: 42cqw;
+      min-width: 42cqw;
+      max-width: 42cqw;
+    }
+
+    .catalog-poster-grid {
+      column-gap: 2.4cqw;
+      row-gap: 4cqw;
+      grid-template-columns: repeat(auto-fill, minmax(42cqw, 42cqw));
+    }
+
+    .movie-poster-title-text {
+      font-size: 3.6cqw;
+      line-height: 5.2cqw;
+    }
+  }
+
+  @container movie-section (min-width: 700px) and (max-width: 1199px) {
+    .movie-rail-track {
+      gap: 1.4cqw;
+    }
+
+    .movie-rail-slide {
+      flex: 0 0 22cqw;
+      width: 22cqw;
+      min-width: 22cqw;
+      max-width: 22cqw;
+    }
+
+    .catalog-poster-grid {
+      column-gap: 1.4cqw;
+      row-gap: 2.8cqw;
+      grid-template-columns: repeat(auto-fill, minmax(22cqw, 22cqw));
+    }
+
+    .movie-poster-title-text {
+      font-size: 2cqw;
+      line-height: 2.9cqw;
+    }
+  }
+
+  @container movie-section (min-width: 1200px) {
+    .movie-rail-track {
+      gap: 0.9cqw;
+    }
+
+    /* ~7 posters across — Movieland 2xl:grid-cols-7 density */
+    .movie-rail-slide {
+      flex: 0 0 13.2cqw;
+      width: 13.2cqw;
+      min-width: 13.2cqw;
+      max-width: 13.2cqw;
+    }
+
+    .catalog-poster-grid {
+      column-gap: 0.9cqw;
+      row-gap: 1.8cqw;
+      grid-template-columns: repeat(auto-fill, minmax(13.2cqw, 13.2cqw));
+    }
+
+    .movie-poster-title-text {
+      font-size: 1.15cqw;
+      line-height: 1.7cqw;
+    }
   }
 }
 

@@ -1,23 +1,25 @@
 /**
  * Shared viewer poster-card layout tokens.
- * Visual sizing lives in CSS vars (--poster-*) defined in globals.css.
- * Keep rails and catalog grids on the same proportion system.
+ * Sizing architecture lives in globals.css (.movie-section + cqw).
+ * Cards must NOT flex-grow / fractionally share leftover space.
  */
 
-/** Horizontal rail slide — fluid width via --poster-card-width */
+/** Marks a full-width movie/series section as a size container */
+export const MOVIE_SECTION_CLASS = "movie-section";
+
+/** Horizontal rail slide — fixed share of the section container (cqw) */
 export const SLIDER_SLIDE_CLASS =
-  "shrink-0 snap-start w-[var(--poster-card-width)] min-w-[var(--poster-card-width)] max-w-[var(--poster-card-width)]";
+  "movie-rail-slide shrink-0 snap-start";
 
 /** Flex track gap for ContentListSlider */
-export const SLIDER_TRACK_GAP_CLASS = "gap-[var(--poster-rail-gap)]";
+export const SLIDER_TRACK_GAP_CLASS = "movie-rail-track";
 
 /**
  * Catalog / collection / search poster grids.
- * Uses `.catalog-poster-grid` in globals.css (auto-fill + minmax + TV fallbacks).
+ * Fixed-width tracks (no 1fr stretch). Unused space stays empty.
  */
 export const CATALOG_POSTER_GRID_CLASS = "catalog-poster-grid";
 
-/** Search kind sections share the same fluid poster grid */
 export const SEARCH_POSTER_GRID_CLASS = CATALOG_POSTER_GRID_CLASS;
 
 /** Poster shell chrome shared by card + skeleton */
@@ -25,8 +27,7 @@ export const POSTER_SHELL_CLASS =
   "relative aspect-[2/3] overflow-hidden rounded-xl bg-[#12161f] shadow-[0_12px_28px_rgba(0,0,0,0.35)]";
 
 /** Title under poster */
-export const POSTER_TITLE_CLASS =
-  "mt-[var(--poster-title-gap)] text-right";
+export const POSTER_TITLE_CLASS = "movie-poster-title";
 
 export const POSTER_TITLE_TEXT_CLASS =
-  "line-clamp-2 break-words text-[var(--poster-title-size)] font-semibold leading-[var(--poster-title-leading)] text-white";
+  "line-clamp-2 break-words font-semibold text-white movie-poster-title-text";

@@ -102,7 +102,7 @@ export default function ActorProfilePage() {
         profileImage={person.profile_image}
       />
 
-      <div className="mx-auto max-w-[1820px] space-y-12 px-4 pb-16 pt-4 md:px-7 md:pb-20">
+      <div className="mx-auto space-y-12 px-4 pb-16 pt-4 md:px-7 md:pb-20">
         {movies.length > 0 ? (
           <ActorFilmographyRow title={`فیلم های ${person.name}`} items={movies} kind="movie" />
         ) : null}

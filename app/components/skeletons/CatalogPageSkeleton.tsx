@@ -1,4 +1,7 @@
-import { CATALOG_POSTER_GRID_CLASS } from "../../lib/catalog/poster-card-layout";
+import {
+  CATALOG_POSTER_GRID_CLASS,
+  MOVIE_SECTION_CLASS,
+} from "../../lib/catalog/poster-card-layout";
 
 const GRID_CLASS = CATALOG_POSTER_GRID_CLASS;
 
@@ -82,7 +85,7 @@ export default function CatalogPageSkeleton({
 }) {
   return (
     <div className="min-h-screen bg-[#05070b] text-white">
-      <section className="mx-auto w-full max-w-[1820px] px-4 py-6 md:px-7 md:py-8">
+      <section className={`${MOVIE_SECTION_CLASS} mx-auto w-full px-4 py-6 md:px-7 md:py-8`}>
         {showLatestSlider ? <CatalogLatestSliderSkeleton /> : null}
         {showFilters ? <CatalogFiltersBarSkeleton /> : null}
         <CatalogPosterGridSkeleton count={gridCount} />

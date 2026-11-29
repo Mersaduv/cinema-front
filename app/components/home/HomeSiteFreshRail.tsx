@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import CatalogPosterCard from "../catalog/CatalogPosterCard";
 import CatalogPosterCardSkeleton from "../catalog/CatalogPosterCardSkeleton";
 import ContentListSlider, { SLIDER_SLIDE_CLASS } from "../catalog/ContentListSlider";
+import { MOVIE_SECTION_CLASS } from "../../lib/catalog/poster-card-layout";
 import { useCarouselSentinel } from "../../hooks/useCarouselSentinel";
 import { useSequentialLoadGate } from "../../hooks/useSequentialLoadGate";
 import { getCatalogItemHref } from "../../lib/catalog/animation";
@@ -169,7 +170,12 @@ export default function HomeSiteFreshRail({
   }
 
   return (
-    <section className="space-y-4" dir="rtl" role="region" aria-label="تازه‌های سینما">
+    <section
+      className={`${MOVIE_SECTION_CLASS} space-y-4`}
+      dir="rtl"
+      role="region"
+      aria-label="تازه‌های سینما"
+    >
       <h2 className="text-right text-lg font-bold text-white md:text-xl">تازه‌های سینما</h2>
       <ContentListSlider ariaLabel="تازه‌های سینما" containerRef={scrollRef}>
         {items.map((item, index) => {

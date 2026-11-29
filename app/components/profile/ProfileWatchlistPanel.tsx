@@ -5,7 +5,10 @@ import { useCallback, useEffect, useState } from "react";
 import { HiOutlineBookmark, HiOutlineTrash } from "react-icons/hi2";
 import CatalogPosterCard from "../catalog/CatalogPosterCard";
 import CatalogPosterCardSkeleton from "../catalog/CatalogPosterCardSkeleton";
-import { CATALOG_POSTER_GRID_CLASS } from "../../lib/catalog/poster-card-layout";
+import {
+  CATALOG_POSTER_GRID_CLASS,
+  MOVIE_SECTION_CLASS,
+} from "../../lib/catalog/poster-card-layout";
 import type { CatalogListItem } from "../../lib/catalog/rest";
 import {
   listWatchlist,
@@ -48,10 +51,12 @@ export default function ProfileWatchlistPanel({
     return (
       <div className="space-y-4">
         <div className="inline-flex h-4 w-56 animate-pulse rounded bg-white/10" />
-        <div className={CATALOG_POSTER_GRID_CLASS}>
-          {Array.from({ length: 8 }).map((_, index) => (
-            <CatalogPosterCardSkeleton key={`watchlist-skeleton-${index}`} />
-          ))}
+        <div className={MOVIE_SECTION_CLASS}>
+          <div className={CATALOG_POSTER_GRID_CLASS}>
+            {Array.from({ length: 8 }).map((_, index) => (
+              <CatalogPosterCardSkeleton key={`watchlist-skeleton-${index}`} />
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -96,28 +101,30 @@ export default function ProfileWatchlistPanel({
         {items.length.toLocaleString("en-US")} مورد در لیست «بعداً ببینم» شما
       </p>
 
-      <div className={CATALOG_POSTER_GRID_CLASS}>
-        {items.map((item) => {
-          const href = `/${item.kind === "movie" ? "movies" : "series"}/${item.slug}`;
+      <div className={MOVIE_SECTION_CLASS}>
+        <div className={CATALOG_POSTER_GRID_CLASS}>
+          {items.map((item) => {
+            const href = `/${item.kind === "movie" ? "movies" : "series"}/${item.slug}`;
 
-          return (
-            <div key={`${item.kind}-${item.id}`} className="group/watch relative min-w-0">
-              <CatalogPosterCard
-                item={toCatalogItem(item)}
-                href={href}
-                forceSeries={item.kind === "series"}
-              />
-              <button
-                type="button"
-                onClick={() => handleRemove(item)}
-                aria-label={`حذف ${item.title} از لیست`}
-                className="absolute top-2 left-2 z-30 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-black/70 text-white/80 opacity-100 shadow-lg backdrop-blur-sm transition hover:border-red-500/40 hover:bg-red-500/20 hover:text-red-200 sm:opacity-0 sm:group-hover/watch:opacity-100 sm:group-focus-within/watch:opacity-100"
-              >
-                <HiOutlineTrash className="h-4 w-4" />
-              </button>
-            </div>
-          );
-        })}
+            return (
+              <div key={`${item.kind}-${item.id}`} className="group/watch relative min-w-0">
+                <CatalogPosterCard
+                  item={toCatalogItem(item)}
+                  href={href}
+                  forceSeries={item.kind === "series"}
+                />
+                <button
+                  type="button"
+                  onClick={() => handleRemove(item)}
+                  aria-label={`حذف ${item.title} از لیست`}
+                  className="absolute top-2 left-2 z-30 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-black/70 text-white/80 opacity-100 shadow-lg backdrop-blur-sm transition hover:border-red-500/40 hover:bg-red-500/20 hover:text-red-200 sm:opacity-0 sm:group-hover/watch:opacity-100 sm:group-focus-within/watch:opacity-100"
+                >
+                  <HiOutlineTrash className="h-4 w-4" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

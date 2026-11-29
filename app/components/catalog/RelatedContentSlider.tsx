@@ -3,6 +3,7 @@
 import CatalogPosterCard from "./CatalogPosterCard";
 import CatalogPosterCardSkeleton from "./CatalogPosterCardSkeleton";
 import ContentListSlider, { SLIDER_SLIDE_CLASS } from "./ContentListSlider";
+import { MOVIE_SECTION_CLASS } from "../../lib/catalog/poster-card-layout";
 import type { CatalogListItem } from "../../lib/catalog/rest";
 
 export default function RelatedContentSlider({
@@ -23,7 +24,10 @@ export default function RelatedContentSlider({
   const basePath = kind === "movie" ? "/movies" : "/series";
 
   return (
-    <section className="related-content space-y-4" aria-labelledby={`related-${kind}-heading`}>
+    <section
+      className={`related-content ${MOVIE_SECTION_CLASS} space-y-4`}
+      aria-labelledby={`related-${kind}-heading`}
+    >
       <h2
         id={`related-${kind}-heading`}
         className="text-right text-xl font-bold text-white md:text-2xl"

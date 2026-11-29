@@ -3,7 +3,10 @@ import { notFound } from "next/navigation";
 import { HiOutlineCollection } from "react-icons/hi";
 import CatalogPosterCard from "../../components/catalog/CatalogPosterCard";
 import { BackdropImage } from "../../components/images";
-import { CATALOG_POSTER_GRID_CLASS } from "../../lib/catalog/poster-card-layout";
+import {
+  CATALOG_POSTER_GRID_CLASS,
+  MOVIE_SECTION_CLASS,
+} from "../../lib/catalog/poster-card-layout";
 import { fetchCollectionDetailRest } from "../../lib/collections/rest";
 
 type PageParams = Promise<{ slug: string }>;
@@ -56,7 +59,7 @@ export default async function CollectionDetailPage({
         </div>
       </section>
 
-      <section className="mx-auto max-w-[1820px] px-4 py-10 md:px-7">
+      <section className={`${MOVIE_SECTION_CLASS} mx-auto px-4 py-10 md:px-7`}>
         {collection.movies.length === 0 ? (
           <div className="rounded-[32px] border border-dashed border-white/10 bg-white/[0.03] px-6 py-16 text-center text-white/50">
             هنوز فیلمی در این مجموعه منتشر نشده است.

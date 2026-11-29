@@ -1193,7 +1193,7 @@ export default function ContentDetailPage({
         ) : null}
 
         {activeTab === "similar" ? (
-          <div className="pt-10">
+          <div className="relative left-1/2 w-screen max-w-none -translate-x-1/2 px-4 pt-10 md:px-7">
             <RelatedContentSlider
               title={kind === "series" ? "سریال‌های مشابه" : "فیلم‌های مشابه"}
               kind={kind}
