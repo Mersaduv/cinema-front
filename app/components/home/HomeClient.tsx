@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { IoTvOutline } from "react-icons/io5";
+import AriyabodAnnouncementModal from "./AriyabodAnnouncementModal";
 
 function scrollPageToTop() {
   if (typeof window === "undefined") {
@@ -36,6 +37,8 @@ export default function HomeClient({ children }: { children: React.ReactNode }) 
   return (
     <div className="bg-[#05070b] text-white">
       {children}
+
+      <AriyabodAnnouncementModal />
 
       {/* Mobile-only live TV shortcut */}
       <a
