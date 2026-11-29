@@ -65,6 +65,16 @@ export function resolveAdminRoutePermissions(pathname: string | null): string[] 
     return [ADMIN_PERMISSIONS.edit_series];
   }
 
+  if (normalized.startsWith("/admin/content-management/collections/add")) {
+    return [ADMIN_PERMISSIONS.create_collections];
+  }
+
+  if (
+    /^\/admin\/content-management\/collections\/[^/]+/.test(normalized)
+  ) {
+    return [ADMIN_PERMISSIONS.edit_collections];
+  }
+
   if (/^\/admin\/content-management\/collections/.test(normalized)) {
     return [ADMIN_PERMISSIONS.view_collections];
   }

@@ -12,6 +12,9 @@ export const ADMIN_PERMISSIONS = {
   delete_series: "delete_series",
 
   view_collections: "view_collections",
+  create_collections: "create_collections",
+  edit_collections: "edit_collections",
+  delete_collections: "delete_collections",
 
   view_users: "view_users",
   create_users: "create_users",

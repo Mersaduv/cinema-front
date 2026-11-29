@@ -42,7 +42,7 @@ export default async function CollectionDetailPage({
         <div className="relative mx-auto max-w-[1820px] px-4 py-16 md:px-7 md:py-24">
           <span className="inline-flex items-center gap-2 rounded-full border border-[#f5c518]/25 bg-[#f5c518]/10 px-3 py-1 text-xs text-[#f8d977]">
             <HiOutlineCollection className="h-4 w-4" />
-            مجموعه فیلم
+            کالکشن فیلم
           </span>
           <h1 className="mt-5 max-w-4xl text-4xl font-black md:text-6xl">{collection.name}</h1>
           {collection.description ? (
@@ -53,7 +53,7 @@ export default async function CollectionDetailPage({
           <div className="mt-6 flex flex-wrap gap-3 text-sm text-white/55">
             <span>{collection.movies_count.toLocaleString("fa-IR")} فیلم</span>
             <Link href="/collections" className="text-[#f8d977] hover:underline">
-              همه مجموعه‌ها
+              همه کالکشن‌ها
             </Link>
           </div>
         </div>
@@ -62,7 +62,7 @@ export default async function CollectionDetailPage({
       <section className={`${MOVIE_SECTION_CLASS} mx-auto px-4 py-10 md:px-7`}>
         {collection.movies.length === 0 ? (
           <div className="rounded-[32px] border border-dashed border-white/10 bg-white/[0.03] px-6 py-16 text-center text-white/50">
-            هنوز فیلمی در این مجموعه منتشر نشده است.
+            هنوز فیلمی در این کالکشن منتشر نشده است.
           </div>
         ) : (
           <div className={CATALOG_POSTER_GRID_CLASS}>

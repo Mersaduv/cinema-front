@@ -1,17 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import useSWR from "swr";
-import { HiOutlineCollection, HiOutlineSearch } from "react-icons/hi";
+import { HiOutlineCollection, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch } from "react-icons/hi";
 import AdminPagination from "../../../components/admin/AdminPagination";
+import AdminPermissionGate from "../../../components/admin/AdminPermissionGate";
 import AdminSelect from "../../../components/admin/AdminSelect";
 import { PosterImage } from "../../../components/images";
+import { useAuth } from "../../../contexts/AuthContext";
 import { apiClient } from "../../../lib/api";
 import { adminApiErrorMessage, unwrapAdminListPayload } from "../../../lib/admin-api";
 import {
   type AdminCollectionsListResponse,
   type AdminCollectionsPagination,
 } from "../../../lib/admin-collections";
+import { ADMIN_PERMISSIONS, hasAnyPermission } from "../../../lib/admin-permissions";
 
 const emptyPagination: AdminCollectionsPagination = {
   current_page: 1,
@@ -21,6 +25,9 @@ const emptyPagination: AdminCollectionsPagination = {
 };
 
 export default function CollectionsListPage() {
+  const { hasPermission } = useAuth();
+  const canEdit = hasAnyPermission(hasPermission, ADMIN_PERMISSIONS.edit_collections);
+
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [visibility, setVisibility] = useState("");
@@ -44,7 +51,7 @@ export default function CollectionsListPage() {
         "collections",
       );
       if (!payload) {
-        throw new Error(adminApiErrorMessage(response, "دریافت مجموعه‌ها انجام نشد."));
+        throw new Error(adminApiErrorMessage(response, "دریافت کالکشن‌ها انجام نشد."));
       }
       return payload;
     },
@@ -74,15 +81,26 @@ export default function CollectionsListPage() {
 
   return (
     <div className="space-y-8" dir="rtl">
-      <div>
-        <span className="inline-flex items-center gap-2 rounded-full border border-[#f5c518]/20 bg-[#f5c518]/10 px-3 py-1 text-xs text-[#f8d977]">
-          <HiOutlineCollection className="h-4 w-4" />
-          فقط مشاهده
-        </span>
-        <h1 className="mt-4 text-3xl font-black text-white">مجموعه‌های فیلم</h1>
-        <p className="mt-2 text-sm text-white/55">
-          این بخش فعلاً فقط برای نمایش است و امکان ایجاد یا ویرایش ندارد.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#f5c518]/20 bg-[#f5c518]/10 px-3 py-1 text-xs text-[#f8d977]">
+            <HiOutlineCollection className="h-4 w-4" />
+            کالکشن‌ها
+          </span>
+          <h1 className="mt-4 text-3xl font-black text-white">کالکشن‌های فیلم</h1>
+          <p className="mt-2 text-sm text-white/55">
+            نام، تصویر و فیلم‌های هر کالکشن را ویرایش کنید.
+          </p>
+        </div>
+        <AdminPermissionGate permission={ADMIN_PERMISSIONS.create_collections}>
+          <Link
+            href="/admin/content-management/collections/add"
+            className="inline-flex items-center gap-2 rounded-2xl bg-[#ef4444] px-4 py-3 text-sm font-bold text-white hover:bg-[#dc2626]"
+          >
+            <HiOutlinePlus className="h-5 w-5" />
+            افزودن کالکشن
+          </Link>
+        </AdminPermissionGate>
       </div>
 
       <div className="grid gap-4 rounded-[28px] border border-white/10 bg-white/[0.03] p-4 md:grid-cols-[1fr_220px]">
@@ -116,23 +134,23 @@ export default function CollectionsListPage() {
         <table className="min-w-full text-right text-sm">
           <thead className="border-b border-white/10 bg-white/[0.02] text-white/55">
             <tr>
-              <th className="px-4 py-4 font-medium">مجموعه</th>
+              <th className="px-4 py-4 font-medium">کالکشن</th>
               <th className="px-4 py-4 font-medium">فیلم‌ها</th>
-              <th className="px-4 py-4 font-medium">TMDB</th>
               <th className="px-4 py-4 font-medium">نمایش</th>
+              {canEdit ? <th className="px-4 py-4 font-medium">عملیات</th> : null}
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={4} className="px-4 py-16 text-center text-white/45">
+                <td colSpan={canEdit ? 4 : 3} className="px-4 py-16 text-center text-white/45">
                   در حال بارگذاری...
                 </td>
               </tr>
             ) : collections.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-4 py-16 text-center text-white/45">
-                  مجموعه‌ای ثبت نشده است.
+                <td colSpan={canEdit ? 4 : 3} className="px-4 py-16 text-center text-white/45">
+                  کالکشنی ثبت نشده است.
                 </td>
               </tr>
             ) : (
@@ -149,16 +167,22 @@ export default function CollectionsListPage() {
                         />
                       </div>
                       <div>
-                        <p className="font-semibold text-white">{collection.name}</p>
+                        {canEdit ? (
+                          <Link
+                            href={`/admin/content-management/collections/${collection.id}`}
+                            className="font-semibold text-white hover:text-[#f8d977]"
+                          >
+                            {collection.name}
+                          </Link>
+                        ) : (
+                          <p className="font-semibold text-white">{collection.name}</p>
+                        )}
                         <p className="text-xs text-white/45">{collection.slug}</p>
                       </div>
                     </div>
                   </td>
                   <td className="px-4 py-4 text-white/75">
                     {collection.movies_count ?? 0}
-                  </td>
-                  <td className="px-4 py-4 text-white/55">
-                    {collection.tmdb_collection_id ?? "—"}
                   </td>
                   <td className="px-4 py-4">
                     <span
@@ -171,6 +195,17 @@ export default function CollectionsListPage() {
                       {collection.is_visible ? "فعال" : "مخفی"}
                     </span>
                   </td>
+                  {canEdit ? (
+                    <td className="px-4 py-4">
+                      <Link
+                        href={`/admin/content-management/collections/${collection.id}`}
+                        className="inline-flex items-center gap-1 rounded-xl border border-white/10 px-3 py-2 text-xs text-white/75 hover:bg-white/5"
+                      >
+                        <HiOutlinePencil className="h-4 w-4" />
+                        ویرایش
+                      </Link>
+                    </td>
+                  ) : null}
                 </tr>
               ))
             )}

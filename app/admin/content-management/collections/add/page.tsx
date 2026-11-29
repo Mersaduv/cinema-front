@@ -1,5 +1,7 @@
-import { redirect } from "next/navigation";
+"use client";
+
+import CollectionEditorForm from "../_components/CollectionEditorForm";
 
 export default function AddCollectionPage() {
-  redirect("/admin/content-management/collections");
+  return <CollectionEditorForm mode="create" />;
 }

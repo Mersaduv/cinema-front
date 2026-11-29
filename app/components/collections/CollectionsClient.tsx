@@ -50,11 +50,11 @@ export default function CollectionsClient({
         <div className="mx-auto max-w-[1820px] px-4 py-12 md:px-7 md:py-16">
           <span className="inline-flex items-center gap-2 rounded-full border border-[#f5c518]/25 bg-[#f5c518]/10 px-3 py-1 text-xs text-[#f8d977]">
             <HiOutlineCollection className="h-4 w-4" />
-            مجموعه‌های فیلم
+            کالکشن‌های فیلم
           </span>
           <h1 className="mt-5 text-4xl font-black md:text-5xl">کالکشن‌ها</h1>
           <p className="mt-4 max-w-3xl text-base leading-8 text-white/65 md:text-lg">
-            مجموعه‌های مرتبط مثل سری فیلم‌های محبوب، فرنچایزها .
+            کالکشن‌های مرتبط مثل سری فیلم‌های محبوب و فرنچایزها.
           </p>
         </div>
       </section>
@@ -70,7 +70,7 @@ export default function CollectionsClient({
           <CatalogPosterGridSkeleton count={48} />
         ) : items.length === 0 ? (
           <div className="rounded-[32px] border border-dashed border-white/10 bg-white/[0.03] px-6 py-16 text-center text-white/50">
-            هنوز مجموعه‌ای منتشر نشده است.
+            هنوز کالکشنی منتشر نشده است.
           </div>
         ) : (
           <div className={CATALOG_POSTER_GRID_CLASS}>

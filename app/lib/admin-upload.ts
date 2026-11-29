@@ -13,7 +13,7 @@ export type AdminCatalogImageUploadResult = {
 };
 
 export type AdminCatalogImageUploadOptions = {
-  entityType?: "movie" | "series";
+  entityType?: "movie" | "series" | "collection";
   entityId?: number | string | null;
   imageRole?: "poster" | "backdrop" | "still";
 };

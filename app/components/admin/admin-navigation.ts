@@ -59,7 +59,7 @@ export const adminNavigation: AdminNavItem[] = [
     id: "media-management",
     href: "/admin/content-management",
     label: "مدیریت مدیا",
-    description: "مدیریت فیلم، سریال و مجموعه",
+    description: "مدیریت فیلم، سریال و کالکشن",
     badge: "محتوا",
     icon: MdOutlineVideoLibrary,
     permissions: [
@@ -95,7 +95,7 @@ export const adminNavigation: AdminNavItem[] = [
             id: "all-series",
             href: "/admin/content-management/series",
             label: "همه سریال‌ها",
-            description: "مرور سریال‌ها و وضعیت مجموعه‌ها",
+            description: "مرور سریال‌ها و وضعیت انتشار",
             badge: "سریال",
             icon: MdOutlineSubscriptions,
             permissions: [ADMIN_PERMISSIONS.view_series],
@@ -105,15 +105,15 @@ export const adminNavigation: AdminNavItem[] = [
       {
         type: "section",
         id: "collections",
-        label: "مجموعه‌های فیلم",
+        label: "کالکشن‌های فیلم",
         items: [
           {
             type: "link",
             id: "all-collections",
             href: "/admin/content-management/collections",
-            label: "همه مجموعه‌ها",
-            description: "مشاهده فهرست مجموعه‌های فیلم",
-            badge: "نمایش",
+            label: "همه کالکشن‌ها",
+            description: "مدیریت نام، تصویر و فیلم‌های کالکشن",
+            badge: "کالکشن",
             icon: MdOutlineCollectionsBookmark,
             permissions: [ADMIN_PERMISSIONS.view_collections],
           },

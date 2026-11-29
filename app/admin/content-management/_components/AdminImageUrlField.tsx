@@ -13,7 +13,7 @@ type AdminImageUrlFieldProps = {
   value: string;
   onChange: (value: string) => void;
   onUploaded?: (result: AdminCatalogImageUploadResult) => void;
-  entityType?: "movie" | "series";
+  entityType?: "movie" | "series" | "collection";
   entityId?: number | string | null;
   imageRole?: "poster" | "backdrop" | "still";
   dir?: "rtl" | "ltr";

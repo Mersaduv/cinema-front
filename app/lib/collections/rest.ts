@@ -87,7 +87,7 @@ export async function fetchCollectionsCatalogRest(
       return {
         items: [],
         meta: { total: 0, per_page: perPage, current_page: page, last_page: 1 },
-        error: "دریافت مجموعه‌ها انجام نشد.",
+        error: "دریافت کالکشن‌ها انجام نشد.",
       };
     }
 
@@ -114,7 +114,7 @@ export async function fetchCollectionsCatalogRest(
     return {
       items: [],
       meta: { total: 0, per_page: perPage, current_page: page, last_page: 1 },
-      error: error instanceof Error ? error.message : "دریافت مجموعه‌ها انجام نشد.",
+      error: error instanceof Error ? error.message : "دریافت کالکشن‌ها انجام نشد.",
     };
   }
 }
@@ -133,7 +133,7 @@ export async function fetchCollectionDetailRest(
     });
 
     if (!response.ok) {
-      return { collection: null, error: "مجموعه یافت نشد." };
+      return { collection: null, error: "کالکشن یافت نشد." };
     }
 
     const json = (await response.json()) as {
@@ -142,7 +142,7 @@ export async function fetchCollectionDetailRest(
     };
 
     const raw = json.data?.collection;
-    if (!raw) return { collection: null, error: "مجموعه یافت نشد." };
+    if (!raw) return { collection: null, error: "کالکشن یافت نشد." };
 
     const movies = Array.isArray(raw.movies)
       ? (raw.movies as Record<string, unknown>[]).map((row) =>
@@ -158,7 +158,7 @@ export async function fetchCollectionDetailRest(
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     return {
       collection: null,
-      error: error instanceof Error ? error.message : "دریافت مجموعه انجام نشد.",
+      error: error instanceof Error ? error.message : "دریافت کالکشن انجام نشد.",
     };
   }
 }

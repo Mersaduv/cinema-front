@@ -30,7 +30,7 @@ export default function AdminDeleteConfirmModal({
         ? "سریال"
         : kind === "user"
           ? "کاربر"
-          : "مجموعه";
+          : "کالکشن";
 
   return (
     <div

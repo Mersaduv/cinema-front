@@ -43,7 +43,7 @@ const quickLinks: QuickLink[] = [
   },
   {
     href: "/admin/content-management/collections",
-    label: "مجموعه‌ها",
+    label: "کالکشن‌ها",
     description: "سازمان‌دهی فیلم‌ها در کالکشن",
     icon: HiOutlineCollection,
   },
@@ -216,7 +216,7 @@ export default function AdminDashboardPage() {
                   </p>
                 </div>
                 <div className="rounded-2xl border border-white/8 bg-white/[0.03] p-4 sm:col-span-2">
-                  <p className="text-xs text-[#8ea4b3]">مجموعه‌ها</p>
+                  <p className="text-xs text-[#8ea4b3]">کالکشن‌ها</p>
                   <p className="mt-2 text-2xl font-bold text-white">
                     {summary.collections}
                   </p>

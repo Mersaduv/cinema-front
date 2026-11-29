@@ -18,31 +18,18 @@ import {
   type AdminCollectionMovie,
   type AdminCollectionPayload,
 } from "../../../../lib/admin-collections";
+import AdminImageUrlField from "../../_components/AdminImageUrlField";
 
 type FormState = {
   name: string;
-  slug: string;
-  tmdb_collection_id: string;
-  description: string;
   poster_url: string;
-  backdrop_url: string;
-  is_visible: boolean;
-  sort_order: string;
   movies: AdminCollectionMovie[];
 };
 
 function toFormState(collection?: AdminCollection | null): FormState {
   return {
     name: collection?.name ?? "",
-    slug: collection?.slug ?? "",
-    tmdb_collection_id: collection?.tmdb_collection_id
-      ? String(collection.tmdb_collection_id)
-      : "",
-    description: collection?.description ?? "",
     poster_url: collection?.poster_url ?? "",
-    backdrop_url: collection?.backdrop_url ?? "",
-    is_visible: collection?.is_visible ?? true,
-    sort_order: String(collection?.sort_order ?? 0),
     movies: collection?.movies ?? [],
   };
 }
@@ -66,7 +53,6 @@ export default function CollectionEditorForm({
   const [movieSearch, setMovieSearch] = useState("");
   const [movieResults, setMovieResults] = useState<AdminCollectionMovie[]>([]);
   const [searchingMovies, setSearchingMovies] = useState(false);
-  const [tmdbLoading, setTmdbLoading] = useState(false);
 
   useEffect(() => {
     if (initialCollection) {
@@ -85,7 +71,7 @@ export default function CollectionEditorForm({
       if (response.success && response.data?.collection) {
         setForm(toFormState(response.data.collection));
       } else {
-        setError(adminApiErrorMessage(response, "دریافت مجموعه انجام نشد."));
+        setError(adminApiErrorMessage(response, "دریافت کالکشن انجام نشد."));
       }
       setLoadingCollection(false);
     });
@@ -98,15 +84,7 @@ export default function CollectionEditorForm({
   const payload = useMemo<AdminCollectionPayload>(
     () => ({
       name: form.name.trim(),
-      slug: form.slug.trim() || undefined,
-      tmdb_collection_id: form.tmdb_collection_id
-        ? Number(form.tmdb_collection_id)
-        : null,
-      description: form.description.trim() || null,
       poster_url: form.poster_url.trim() || null,
-      backdrop_url: form.backdrop_url.trim() || null,
-      is_visible: form.is_visible,
-      sort_order: Number(form.sort_order) || 0,
       movies: form.movies.map((movie, index) => ({
         id: movie.id,
         sort_order: index,
@@ -174,35 +152,6 @@ export default function CollectionEditorForm({
     });
   };
 
-  const fetchFromTmdb = async () => {
-    const tmdbId = Number(form.tmdb_collection_id);
-    if (!Number.isFinite(tmdbId) || tmdbId <= 0) {
-      setError("شناسه TMDB مجموعه را وارد کنید.");
-      return;
-    }
-
-    setTmdbLoading(true);
-    setError("");
-    try {
-      const response = await adminCollectionsService.fetchTmdb(tmdbId);
-      if (!response.success || !response.data?.collection) {
-        setError(adminApiErrorMessage(response, "دریافت مجموعه از TMDB انجام نشد."));
-        return;
-      }
-
-      const data = response.data.collection;
-      setForm((current) => ({
-        ...current,
-        name: data.name || current.name,
-        description: data.description ?? current.description,
-        poster_url: data.poster_url ?? current.poster_url,
-        backdrop_url: data.backdrop_url ?? current.backdrop_url,
-      }));
-    } finally {
-      setTmdbLoading(false);
-    }
-  };
-
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setSaving(true);
@@ -215,11 +164,11 @@ export default function CollectionEditorForm({
           : await adminCollectionsService.update(collectionId as number, payload);
 
       if (!response.success || !response.data?.collection) {
-        setError(adminApiErrorMessage(response, "ذخیره مجموعه انجام نشد."));
+        setError(adminApiErrorMessage(response, "ذخیره کالکشن انجام نشد."));
         return;
       }
 
-      router.push(`/admin/content-management/collections/${response.data.collection.id}`);
+      router.push("/admin/content-management/collections");
       router.refresh();
     } finally {
       setSaving(false);
@@ -237,10 +186,10 @@ export default function CollectionEditorForm({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-black text-white">
-            {mode === "create" ? "افزودن مجموعه" : "ویرایش مجموعه"}
+            {mode === "create" ? "افزودن کالکشن" : "ویرایش کالکشن"}
           </h1>
           <p className="mt-2 text-sm text-white/55">
-            مدیریت نام، تصاویر، نمایش عمومی و فیلم‌های عضو مجموعه
+            نام، تصویر و فیلم‌های کالکشن را مدیریت کنید.
           </p>
         </div>
         <Link
@@ -257,100 +206,45 @@ export default function CollectionEditorForm({
         </div>
       ) : null}
 
-      <section className="grid gap-6 rounded-[28px] border border-white/10 bg-white/[0.03] p-6 lg:grid-cols-2">
-        <label className="block space-y-2">
-          <span className="text-sm text-white/70">نام مجموعه</span>
-          <input
-            value={form.name}
-            onChange={(event) => setForm((c) => ({ ...c, name: event.target.value }))}
-            className="w-full rounded-2xl border border-white/10 bg-[#0b1018] px-4 py-3 text-white outline-none focus:border-[#f5c518]/50"
-            required
-          />
-        </label>
-
-        <label className="block space-y-2">
-          <span className="text-sm text-white/70">اسلاگ</span>
-          <input
-            value={form.slug}
-            onChange={(event) => setForm((c) => ({ ...c, slug: event.target.value }))}
-            className="w-full rounded-2xl border border-white/10 bg-[#0b1018] px-4 py-3 text-white outline-none focus:border-[#f5c518]/50"
-            placeholder="خالی = خودکار"
-          />
-        </label>
-
-        <label className="block space-y-2">
-          <span className="text-sm text-white/70">شناسه TMDB Collection</span>
-          <div className="flex gap-2">
-            <input
-              value={form.tmdb_collection_id}
-              onChange={(event) =>
-                setForm((c) => ({ ...c, tmdb_collection_id: event.target.value }))
-              }
-              className="w-full rounded-2xl border border-white/10 bg-[#0b1018] px-4 py-3 text-white outline-none focus:border-[#f5c518]/50"
+      <section className="grid gap-6 rounded-[28px] border border-white/10 bg-white/[0.03] p-6 lg:grid-cols-[220px_1fr]">
+        <div className="space-y-3">
+          <div className="relative mx-auto aspect-[2/3] w-full max-w-[180px] overflow-hidden rounded-2xl bg-[#12161f]">
+            <PosterImage
+              title={form.name || "کالکشن"}
+              src={form.poster_url || null}
+              usage="poster-card"
             />
-            <button
-              type="button"
-              onClick={() => void fetchFromTmdb()}
-              disabled={tmdbLoading}
-              className="shrink-0 rounded-2xl bg-[#f5c518] px-4 py-3 text-sm font-bold text-black disabled:opacity-50"
-            >
-              {tmdbLoading ? "..." : "TMDB"}
-            </button>
           </div>
-        </label>
+        </div>
 
-        <label className="block space-y-2">
-          <span className="text-sm text-white/70">ترتیب نمایش</span>
-          <input
-            type="number"
-            value={form.sort_order}
-            onChange={(event) => setForm((c) => ({ ...c, sort_order: event.target.value }))}
-            className="w-full rounded-2xl border border-white/10 bg-[#0b1018] px-4 py-3 text-white outline-none focus:border-[#f5c518]/50"
-          />
-        </label>
+        <div className="space-y-5">
+          <label className="block space-y-2">
+            <span className="text-sm text-white/70">نام کالکشن</span>
+            <input
+              value={form.name}
+              onChange={(event) => setForm((c) => ({ ...c, name: event.target.value }))}
+              className="w-full rounded-2xl border border-white/10 bg-[#0b1018] px-4 py-3 text-white outline-none focus:border-[#f5c518]/50"
+              required
+            />
+          </label>
 
-        <label className="block space-y-2 lg:col-span-2">
-          <span className="text-sm text-white/70">توضیحات</span>
-          <textarea
-            value={form.description}
-            onChange={(event) => setForm((c) => ({ ...c, description: event.target.value }))}
-            rows={4}
-            className="w-full rounded-2xl border border-white/10 bg-[#0b1018] px-4 py-3 text-white outline-none focus:border-[#f5c518]/50"
-          />
-        </label>
-
-        <label className="block space-y-2">
-          <span className="text-sm text-white/70">پوستر</span>
-          <input
+          <AdminImageUrlField
+            label="تصویر کالکشن"
             value={form.poster_url}
-            onChange={(event) => setForm((c) => ({ ...c, poster_url: event.target.value }))}
-            className="w-full rounded-2xl border border-white/10 bg-[#0b1018] px-4 py-3 text-white outline-none focus:border-[#f5c518]/50"
+            onChange={(value) => setForm((c) => ({ ...c, poster_url: value }))}
+            entityType="collection"
+            entityId={collectionId ?? null}
+            imageRole="poster"
+            dir="ltr"
           />
-        </label>
-
-        <label className="block space-y-2">
-          <span className="text-sm text-white/70">بک‌دراپ</span>
-          <input
-            value={form.backdrop_url}
-            onChange={(event) => setForm((c) => ({ ...c, backdrop_url: event.target.value }))}
-            className="w-full rounded-2xl border border-white/10 bg-[#0b1018] px-4 py-3 text-white outline-none focus:border-[#f5c518]/50"
-          />
-        </label>
-
-        <label className="flex items-center gap-3 lg:col-span-2">
-          <input
-            type="checkbox"
-            checked={form.is_visible}
-            onChange={(event) => setForm((c) => ({ ...c, is_visible: event.target.checked }))}
-            className="h-4 w-4 rounded border-white/20"
-          />
-          <span className="text-sm text-white/75">نمایش در سایت عمومی</span>
-        </label>
+        </div>
       </section>
 
       <section className="rounded-[28px] border border-white/10 bg-white/[0.03] p-6">
-        <h2 className="text-xl font-bold text-white">فیلم‌های مجموعه</h2>
-        <p className="mt-1 text-sm text-white/50">جستجو کنید و فیلم‌ها را اضافه یا مرتب کنید.</p>
+        <h2 className="text-xl font-bold text-white">فیلم‌های کالکشن</h2>
+        <p className="mt-1 text-sm text-white/50">
+          جستجو کنید و فیلم مورد نظر را برای این کالکشن انتخاب کنید.
+        </p>
 
         <div className="relative mt-5">
           <HiOutlineSearch className="pointer-events-none absolute right-4 top-1/2 h-5 w-5 -translate-y-1/2 text-white/35" />
@@ -445,7 +339,7 @@ export default function CollectionEditorForm({
           disabled={saving}
           className="rounded-2xl bg-[#ef4444] px-6 py-3 text-sm font-bold text-white hover:bg-[#dc2626] disabled:opacity-50"
         >
-          {saving ? "در حال ذخیره..." : mode === "create" ? "ایجاد مجموعه" : "ذخیره تغییرات"}
+          {saving ? "در حال ذخیره..." : mode === "create" ? "ایجاد کالکشن" : "ذخیره تغییرات"}
         </button>
       </div>
     </form>
