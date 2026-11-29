@@ -19,6 +19,7 @@ export type CatalogListItem = {
   synopsis: string | null;
   release_year: number | null;
   published_at?: string | null;
+  created_at?: string | null;
   updated_at?: string | null;
   fresh_rank_at?: string | null;
   poster_url: string | null;
@@ -123,6 +124,7 @@ export function toCatalogItem(
     synopsis: (row.synopsis as string | null) ?? null,
     release_year: (row.release_year as number | null) ?? null,
     published_at: typeof row.published_at === "string" ? row.published_at : null,
+    created_at: typeof row.created_at === "string" ? row.created_at : null,
     updated_at: typeof row.updated_at === "string" ? row.updated_at : null,
     fresh_rank_at: typeof row.fresh_rank_at === "string" ? row.fresh_rank_at : null,
     poster_url: (row.poster_url as string | null) ?? null,

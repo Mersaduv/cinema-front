@@ -174,10 +174,12 @@ export default function HomeSiteFreshRail({
       className={`${MOVIE_SECTION_CLASS} space-y-4`}
       dir="rtl"
       role="region"
-      aria-label="تازه‌های سینما"
+      aria-label="جدیدترین آپلود های Cinema"
     >
-      <h2 className="text-right text-lg font-bold text-white md:text-xl">تازه‌های سینما</h2>
-      <ContentListSlider ariaLabel="تازه‌های سینما" containerRef={scrollRef}>
+      <h2 className="text-right text-lg font-bold text-white md:text-xl">
+        جدیدترین آپلود های Cinema
+      </h2>
+      <ContentListSlider ariaLabel="جدیدترین آپلود های Cinema" containerRef={scrollRef}>
         {items.map((item, index) => {
           const inSequentialBatch = index < gateTotal;
           const imageReady = !inSequentialBatch || canLoad(index);

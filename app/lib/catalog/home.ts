@@ -67,7 +67,7 @@ export const HOME_TOP_RATED_FILTERS: CatalogFiltersState = {
 
 export const HOME_FRESH_MOVIES_FILTERS: CatalogFiltersState = {
   search: "",
-  sort: "newest",
+  sort: "created",
   genres: [],
   countries: [],
   languages: [],
@@ -301,17 +301,22 @@ export function pickTrendingHomeItems(
 type FreshRailItem = {
   id?: number;
   catalogKind?: "movie" | "series";
+  created_at?: string | null;
   published_at?: string | null;
   fresh_rank_at?: string | null;
 };
 
-/** Movies by publish time, series by the newest uploaded episode. Edits do not move either. */
+/** Movies by first create/upload; series by newest episode arrival. Edits do not re-rank. */
 export function freshRailRank(item: FreshRailItem): number {
   if (item.catalogKind === "series") {
     return Date.parse(item.fresh_rank_at ?? "") || 0;
   }
 
-  return Date.parse(item.published_at ?? "") || 0;
+  return (
+    Date.parse(item.created_at ?? "") ||
+    Date.parse(item.published_at ?? "") ||
+    0
+  );
 }
 
 export function sortFreshRail<T extends FreshRailItem>(items: T[]): T[] {

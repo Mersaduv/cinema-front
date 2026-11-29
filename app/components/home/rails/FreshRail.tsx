@@ -44,10 +44,10 @@ export default async function FreshRail() {
 
   return (
     <HomeCatalogRail
-      title="تازه‌های سینما"
+      title="جدیدترین آپلود های Cinema"
       initialItems={freshItems}
       initialMeta={buildStaticCarouselMeta(freshTotal, freshItems.length)}
-      sort="newest"
+      sort="created"
       kind="movies"
       progressive={false}
       useItemKind

@@ -4,7 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import { HiXMark } from "react-icons/hi2";
 import FilterCheckbox from "../ui/FilterCheckbox";
 import type { CatalogFiltersState } from "../../lib/catalog/search-params";
-import { EMPTY_CATALOG_FILTERS } from "../../lib/catalog/search-params";
+import {
+  DEFAULT_CATALOG_SORT,
+  EMPTY_CATALOG_FILTERS,
+} from "../../lib/catalog/search-params";
 import type { FilterOptions } from "../../lib/filter-options";
 import { buildGenreFilterOptions } from "../../lib/catalog/genre-filter-options";
 import { useTvBodyScrollLock } from "../../hooks/useTvBodyScrollLock";
@@ -288,7 +291,7 @@ export default function TvFilterSheet({
             {filterOptions.sort_options.map((option) => (
               <FilterCheckbox
                 key={option.value}
-                checked={draft.sort === option.value}
+                checked={(draft.sort || DEFAULT_CATALOG_SORT) === option.value}
                 onChange={() => setDraft((current) => ({ ...current, sort: option.value }))}
                 label={option.label}
                 tvFocusable

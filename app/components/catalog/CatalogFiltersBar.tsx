@@ -20,6 +20,7 @@ import FilterCheckbox from "../ui/FilterCheckbox";
 import type { CatalogFiltersState } from "../../lib/catalog/search-params";
 import {
   buildCatalogQueryString,
+  DEFAULT_CATALOG_SORT,
   EMPTY_CATALOG_FILTERS,
 } from "../../lib/catalog/search-params";
 import type { FilterOptions } from "../../lib/filter-options";
@@ -156,8 +157,9 @@ export default function CatalogFiltersBar({
 
   const imdbLabel =
     IMDB_OPTIONS.find((item) => item.value === state.min_rating)?.label ?? "امتیاز IMDB";
+  const effectiveSort = state.sort || DEFAULT_CATALOG_SORT;
   const sortLabel =
-    filterOptions.sort_options.find((item) => item.value === state.sort)?.label ??
+    filterOptions.sort_options.find((item) => item.value === effectiveSort)?.label ??
     "مرتب‌سازی براساس";
 
   const closeFilterSheet = useCallback(() => {
@@ -300,7 +302,7 @@ export default function CatalogFiltersBar({
               {filterOptions.sort_options.map((option) => (
                 <FilterCheckbox
                   key={option.value}
-                  checked={state.sort === option.value}
+                  checked={effectiveSort === option.value}
                   onChange={() => commit({ ...state, sort: option.value })}
                   label={option.label}
                   tvFocusable={isTvCompat}

@@ -137,7 +137,11 @@ export function useCatalogInfinite({
       const controller = new AbortController();
       abortRef.current = controller;
 
-      const carouselFilters = { ...filters, carousel: true as const };
+      const carouselFilters = {
+        ...filters,
+        sort: filters.sort || "created",
+        carousel: true as const,
+      };
       const fetcher =
         kind === "movie" ? fetchMoviesCatalogRest : fetchSeriesCatalogRest;
       const result = await fetcher(carouselFilters, 1, pageSize, controller.signal);
@@ -206,7 +210,11 @@ export function useCatalogInfinite({
     setIsLoadingMore(true);
     setLoadMoreError("");
 
-    const carouselFilters = { ...filters, carousel: true as const };
+    const carouselFilters = {
+      ...filters,
+      sort: filters.sort || "created",
+      carousel: true as const,
+    };
     const fetcher =
       kind === "movie" ? fetchMoviesCatalogRest : fetchSeriesCatalogRest;
 

@@ -15,6 +15,9 @@ export type CatalogFiltersState = {
   carousel?: boolean;
 };
 
+/** Default public catalog sort: first upload time (not update). */
+export const DEFAULT_CATALOG_SORT = "created";
+
 export const EMPTY_CATALOG_FILTERS: CatalogFiltersState = {
   search: "",
   sort: "",
@@ -25,6 +28,11 @@ export const EMPTY_CATALOG_FILTERS: CatalogFiltersState = {
   year_to: null,
   min_rating: "",
 };
+
+export function resolveCatalogSort(sort: string | null | undefined): string {
+  const value = (sort ?? "").trim();
+  return value || DEFAULT_CATALOG_SORT;
+}
 
 function first(value: string | string[] | undefined): string {
   if (!value) return "";
@@ -111,7 +119,7 @@ export function catalogFiltersSignature(
 export function countActiveFilters(state: CatalogFiltersState): number {
   let count = 0;
   if (state.search.trim()) count += 1;
-  if (state.sort) count += 1;
+  if (state.sort && state.sort !== DEFAULT_CATALOG_SORT) count += 1;
   count += state.genres.length;
   count += state.countries.length;
   count += state.languages.length;

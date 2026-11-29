@@ -36,7 +36,7 @@ export async function getCachedMoviesCatalogPage(
   // Infinite catalog: always seed from cursor page 1 (ignore legacy ?page=).
   void page;
   return fetchMoviesCatalogRest(
-    { ...filters, carousel: true },
+    { ...filters, sort: filters.sort || "created", carousel: true },
     1,
     24,
     undefined,
@@ -54,7 +54,7 @@ export async function getCachedSeriesCatalogPage(
 
   void page;
   return fetchSeriesCatalogRest(
-    { ...filters, carousel: true },
+    { ...filters, sort: filters.sort || "created", carousel: true },
     1,
     24,
     undefined,
