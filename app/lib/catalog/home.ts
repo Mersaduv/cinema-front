@@ -13,8 +13,8 @@ export const HOME_FEATURED_POOL = 7;
 export const HOME_FEATURED_SLIDES = 7;
 export const HOME_FEATURED_EDITORIAL_MAX = 7;
 export const HOME_HERO_MIN_RATING = 6;
-export const HOME_SITE_FRESH_MAX = 20;
-export const HOME_SITE_FRESH_INITIAL = 6;
+export const HOME_SITE_FRESH_MAX = 24;
+export const HOME_SITE_FRESH_INITIAL = 15;
 
 const carouselDefaults = { carousel: true } as const;
 
@@ -285,7 +285,7 @@ export function pickTrendingHomeItems(
     ...filterHomeSliderItems(series).map((item) => ({ ...item, catalogKind: "series" as const })),
   ];
 
-  if (merged.length >= 6) {
+  if (merged.length >= limit) {
     return merged.slice(0, limit);
   }
 

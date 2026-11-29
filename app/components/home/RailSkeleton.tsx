@@ -6,7 +6,7 @@ import {
 
 export function RailSkeleton({
   title,
-  cardCount = 6,
+  cardCount = 15,
   animated = true,
 }: {
   title: string;

@@ -23,7 +23,7 @@ import {
 
 type FreshItem = CatalogListItem & { catalogKind: "movie" | "series" };
 
-const BATCH = 6;
+const BATCH = 15;
 
 function mergeFresh(existing: FreshItem[], incoming: FreshItem[]): FreshItem[] {
   const seen = new Set(existing.map((item) => `${item.catalogKind}:${item.slug}`));

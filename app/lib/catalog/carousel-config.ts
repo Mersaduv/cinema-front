@@ -4,38 +4,41 @@ type CarouselTierDefinition = Omit<CarouselConfig, "tier" | "maxItems"> & {
   totalPool: number;
 };
 
+/** Minimum cards each home rail should try to show (fill the horizontal track). */
+export const HOME_RAIL_MIN_ITEMS = 15;
+
 export const CAROUSEL_CONFIG: Record<CarouselTier, CarouselTierDefinition> = {
   small: {
-    totalPool: 10,
-    initialFetch: 6,
-    batchSize: 4,
-    sentinelAtIndex: 4,
-    skeletonCount: 3,
+    totalPool: HOME_RAIL_MIN_ITEMS,
+    initialFetch: HOME_RAIL_MIN_ITEMS,
+    batchSize: 6,
+    sentinelAtIndex: 8,
+    skeletonCount: 4,
   },
   medium: {
-    totalPool: 15,
-    initialFetch: 6,
+    totalPool: 20,
+    initialFetch: HOME_RAIL_MIN_ITEMS,
     batchSize: 6,
-    sentinelAtIndex: 4,
-    skeletonCount: 3,
+    sentinelAtIndex: 8,
+    skeletonCount: 4,
   },
   large: {
-    totalPool: 20,
-    initialFetch: 6,
-    batchSize: 6,
-    sentinelAtIndex: 4,
-    skeletonCount: 3,
+    totalPool: 24,
+    initialFetch: HOME_RAIL_MIN_ITEMS,
+    batchSize: 8,
+    sentinelAtIndex: 10,
+    skeletonCount: 4,
   },
 };
 
-export const HOME_RAIL_CAROUSEL_PER_PAGE = 6;
+export const HOME_RAIL_CAROUSEL_PER_PAGE = HOME_RAIL_MIN_ITEMS;
 
 export function getCarouselTier(total: number): CarouselTier {
-  if (total <= 10) {
+  if (total <= HOME_RAIL_MIN_ITEMS) {
     return "small";
   }
 
-  if (total <= 15) {
+  if (total <= 20) {
     return "medium";
   }
 
