@@ -26,6 +26,7 @@
 .movie-rail-track {
   display: flex;
   flex-wrap: nowrap;
+  justify-content: flex-start;
   gap: 0.75rem;
 }
 
@@ -131,6 +132,46 @@
     .movie-poster-title-text {
       font-size: 1.15cqw;
       line-height: 1.7cqw;
+    }
+  }
+}
+
+/**
+ * Landscape episode cards (detail "قسمت های سریال" + similar rails stay poster).
+ * Fixed tracks — never stretch with 1fr; empty space stays at the end.
+ */
+.catalog-episode-grid {
+  display: grid;
+  justify-content: start;
+  column-gap: 0.75rem;
+  row-gap: 1.25rem;
+  grid-template-columns: repeat(auto-fill, minmax(100%, 100%));
+}
+
+@supports (width: 1cqw) {
+  @container movie-section (max-width: 699px) {
+    .catalog-episode-grid {
+      column-gap: 2.4cqw;
+      row-gap: 3.2cqw;
+      grid-template-columns: repeat(auto-fill, minmax(100%, 100%));
+    }
+  }
+
+  @container movie-section (min-width: 700px) and (max-width: 1199px) {
+    .catalog-episode-grid {
+      column-gap: 1.4cqw;
+      row-gap: 2.4cqw;
+      /* ~2 landscape cards */
+      grid-template-columns: repeat(auto-fill, minmax(46cqw, 46cqw));
+    }
+  }
+
+  @container movie-section (min-width: 1200px) {
+    .catalog-episode-grid {
+      column-gap: 0.9cqw;
+      row-gap: 1.6cqw;
+      /* ~4 landscape cards — matches prior xl:grid-cols-4 density */
+      grid-template-columns: repeat(auto-fill, minmax(23.5cqw, 23.5cqw));
     }
   }
 }

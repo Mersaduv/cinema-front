@@ -59,7 +59,8 @@ export const IMAGE_SIZES: Record<ImageUsage, string> = {
   "detail-backdrop": "100vw",
   "detail-poster": "(min-width: 1024px) 320px, (min-width: 768px) 280px, 60vw",
   "person-card": "(min-width: 1024px) 160px, (min-width: 640px) 140px, 33vw",
-  "episode-card": "(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw",
+  "episode-card":
+    "(min-width: 1200px) 23.5vw, (min-width: 700px) 46vw, 100vw",
   "episode-detail": "(min-width: 1024px) 70vw, 100vw",
   "collection-card":
     "(min-width: 1024px) 20vw, (min-width: 640px) 33vw, 50vw",

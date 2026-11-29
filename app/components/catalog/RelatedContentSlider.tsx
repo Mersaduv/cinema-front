@@ -37,7 +37,7 @@ export default function RelatedContentSlider({
 
       <ContentListSlider ariaLabel={title}>
         {loading
-          ? Array.from({ length: 6 }).map((_, index) => (
+          ? Array.from({ length: 15 }).map((_, index) => (
               <div
                 key={`related-skeleton-${index}`}
                 data-slider-slide

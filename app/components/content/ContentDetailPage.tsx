@@ -43,6 +43,10 @@ import {
   pickPosterFromItem,
   type ResponsiveImageAsset,
 } from "../../lib/cinema-image";
+import {
+  CATALOG_EPISODE_GRID_CLASS,
+  MOVIE_SECTION_CLASS,
+} from "../../lib/catalog/poster-card-layout";
 import { formatAgeRatingLabel } from "../../lib/age-rating";
 import ReviewsSection, {
   defaultReviewPaginator,
@@ -138,7 +142,7 @@ function episodeIsPlayable(episode: PublicSeriesEpisode): boolean {
 
 function EpisodeGridSkeleton() {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    <div className={CATALOG_EPISODE_GRID_CLASS}>
       {Array.from({ length: 8 }).map((_, index) => (
         <div
           key={`episode-card-skeleton-${index}`}
@@ -854,36 +858,38 @@ export default function ContentDetailPage({
 
       <section
         id="details-tabs"
-        className="relative z-20 mx-auto w-full max-w-[1820px] px-4 pb-20 pt-8 md:px-7"
+        className="relative z-20 w-full pb-20 pt-8"
       >
         <div className="sticky top-[126px] z-30 border-b border-white/10 bg-[#05070b]/95 backdrop-blur-xl xl:top-[92px]">
-          <div
-            className="flex flex-wrap items-center gap-6 overflow-x-auto py-5 text-sm md:text-base"
-            data-tv-focus-group="tabs"
-            role="tablist"
-          >
-            {tabs.map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab.key}
-                data-tv-focusable
-                onClick={() => setActiveTab(tab.key)}
-                className={`border-b-2 pb-3 font-semibold transition ${TV_FOCUS_RING_CLASS} ${
-                  activeTab === tab.key
-                    ? "border-[#f5c518] text-[#f8d977]"
-                    : "border-transparent text-white/72 hover:text-white"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="mx-auto w-full max-w-[1820px] px-4 md:px-7">
+            <div
+              className="flex flex-wrap items-center gap-6 overflow-x-auto py-5 text-sm md:text-base"
+              data-tv-focus-group="tabs"
+              role="tablist"
+            >
+              {tabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab.key}
+                  data-tv-focusable
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`border-b-2 pb-3 font-semibold transition ${TV_FOCUS_RING_CLASS} ${
+                    activeTab === tab.key
+                      ? "border-[#f5c518] text-[#f8d977]"
+                      : "border-transparent text-white/72 hover:text-white"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
         {activeTab === "details" ? (
-          <div className="space-y-16 pt-10">
+          <div className="mx-auto w-full max-w-[1820px] space-y-16 px-4 pt-10 md:px-7">
             <section className="rounded-[34px] border border-white/8 bg-white/[0.03] p-6 md:p-8">
               <SectionTitle icon={<HiMiniStar className="h-5 w-5" />}>
                 خلاصه داستان
@@ -910,7 +916,7 @@ export default function ContentDetailPage({
         ) : null}
 
         {activeTab === "episodes" && kind === "series" && series ? (
-          <div className="space-y-8 pt-10">
+          <div className={`${MOVIE_SECTION_CLASS} mx-auto w-full space-y-8 px-4 pt-10 md:px-7`}>
             {episodesLoading ? (
               <EpisodeGridSkeleton />
             ) : seasons.length > 0 ? (
@@ -966,7 +972,7 @@ export default function ContentDetailPage({
                 {episodeViewMode === "grid" ? (
                   <div
                     ref={episodesGridRef}
-                    className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+                    className={CATALOG_EPISODE_GRID_CLASS}
                     data-tv-grid="episodes"
                   >
                     {(activeSeason?.episodes || [])
@@ -1004,7 +1010,7 @@ export default function ContentDetailPage({
                                     image={episode.still_image}
                                     src={episode.still_url}
                                     usage="episode-card"
-                                    sizes="(max-width: 768px) 100vw, 25vw"
+                                    sizes="(min-width: 1200px) 23.5vw, (min-width: 700px) 46vw, 100vw"
                                     loading="lazy"
                                   />
                                 ) : (
@@ -1193,7 +1199,7 @@ export default function ContentDetailPage({
         ) : null}
 
         {activeTab === "similar" ? (
-          <div className="relative left-1/2 w-screen max-w-none -translate-x-1/2 px-4 pt-10 md:px-7">
+          <div className="mx-auto w-full px-4 pt-10 md:px-7">
             <RelatedContentSlider
               title={kind === "series" ? "سریال‌های مشابه" : "فیلم‌های مشابه"}
               kind={kind}
@@ -1204,7 +1210,7 @@ export default function ContentDetailPage({
         ) : null}
 
         {activeTab === "comments" && slug ? (
-          <div className="pt-10">
+          <div className="mx-auto w-full max-w-[1820px] px-4 pt-10 md:px-7">
             <ReviewsSection
               contentType={kind}
               slug={slug}

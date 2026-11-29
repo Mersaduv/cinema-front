@@ -22,6 +22,12 @@ export const CATALOG_POSTER_GRID_CLASS = "catalog-poster-grid";
 
 export const SEARCH_POSTER_GRID_CLASS = CATALOG_POSTER_GRID_CLASS;
 
+/**
+ * Series episode still grid (16:9) — fixed cqw tracks, no 1fr stretch.
+ * Parent must be `.movie-section`.
+ */
+export const CATALOG_EPISODE_GRID_CLASS = "catalog-episode-grid";
+
 /** Poster shell chrome shared by card + skeleton */
 export const POSTER_SHELL_CLASS =
   "relative aspect-[2/3] overflow-hidden rounded-xl bg-[#12161f] shadow-[0_12px_28px_rgba(0,0,0,0.35)]";
