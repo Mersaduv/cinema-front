@@ -21,40 +21,92 @@ function heroItem(
 }
 
 describe("pickFeaturedHeroSlides", () => {
-  it("does not show admin-unchecked items via the algorithm pool", () => {
-    const hybridMovie = heroItem({
-      id: 1,
-      slug: "sinners",
-      title: "Sinners",
-      rating: 7.5,
-      is_featured: false,
-      exclude_from_slider: true,
-    });
-
-    const slides = pickFeaturedHeroSlides([], [], [hybridMovie], [], [], []);
-
-    expect(slides).toHaveLength(0);
-  });
-
-  it("shows editorial featured items with backdrop", () => {
+  it("places admin featured slides before newest uploads", () => {
     const featuredMovie = heroItem({
       id: 2,
       slug: "featured-movie",
       title: "Featured",
       is_featured: true,
       exclude_from_slider: false,
+      created_at: "2024-01-01T00:00:00Z",
+    });
+
+    const freshMovie = heroItem({
+      id: 3,
+      slug: "fresh-movie",
+      title: "Fresh",
+      created_at: "2025-06-01T00:00:00Z",
     });
 
     const slides = pickFeaturedHeroSlides(
-      [],
-      [],
-      [],
-      [],
       [featuredMovie],
+      [],
+      [freshMovie],
       [],
     );
 
+    expect(slides.map((item) => item.slug)).toEqual([
+      "featured-movie",
+      "fresh-movie",
+    ]);
+  });
+
+  it("fills hero with newest uploads in upload order when no featured", () => {
+    const older = heroItem({
+      id: 1,
+      slug: "older-upload",
+      title: "Older",
+      created_at: "2025-01-01T00:00:00Z",
+    });
+    const newer = heroItem({
+      id: 2,
+      slug: "newer-upload",
+      title: "Newer",
+      created_at: "2025-06-01T00:00:00Z",
+    });
+    const seriesFresh = heroItem({
+      id: 3,
+      slug: "fresh-series",
+      title: "Series",
+      fresh_rank_at: "2025-07-01T00:00:00Z",
+    });
+
+    const slides = pickFeaturedHeroSlides([], [], [older, newer], [seriesFresh]);
+
+    expect(slides.map((item) => item.slug)).toEqual([
+      "fresh-series",
+      "newer-upload",
+      "older-upload",
+    ]);
+  });
+
+  it("does not duplicate a featured item already in the upload pool", () => {
+    const featured = heroItem({
+      id: 1,
+      slug: "same-title",
+      title: "Same",
+      is_featured: true,
+      exclude_from_slider: false,
+      created_at: "2025-01-01T00:00:00Z",
+    });
+
+    const slides = pickFeaturedHeroSlides([featured], [], [featured], []);
+
     expect(slides).toHaveLength(1);
-    expect(slides[0]?.slug).toBe("featured-movie");
+    expect(slides[0]?.slug).toBe("same-title");
+  });
+
+  it("skips hidden catalog visibility from upload fill", () => {
+    const hidden = heroItem({
+      id: 9,
+      slug: "hidden",
+      title: "Hidden",
+      catalog_visibility: "hidden",
+      created_at: "2025-08-01T00:00:00Z",
+    });
+
+    const slides = pickFeaturedHeroSlides([], [], [hidden], []);
+
+    expect(slides).toHaveLength(0);
   });
 });

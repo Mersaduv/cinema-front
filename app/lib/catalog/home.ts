@@ -1,7 +1,10 @@
 import type { AnimationCatalogItem } from "./animation";
 import { getCatalogItemHref } from "./animation";
 import { HOME_RAIL_CAROUSEL_PER_PAGE } from "./carousel-config";
-import { filterHomeSliderItems } from "./home-visibility";
+import {
+  filterHomeSliderItems,
+  normalizeCatalogVisibility,
+} from "./home-visibility";
 import { LATEST_CATALOG_FILTERS } from "./latest";
 import type { CarouselMeta } from "../../types/carousel";
 import type { CatalogFiltersState } from "./search-params";
@@ -12,7 +15,6 @@ export const HOME_RAIL_FETCH_COUNT = HOME_RAIL_CAROUSEL_PER_PAGE;
 export const HOME_FEATURED_POOL = 7;
 export const HOME_FEATURED_SLIDES = 7;
 export const HOME_FEATURED_EDITORIAL_MAX = 7;
-export const HOME_HERO_MIN_RATING = 6;
 export const HOME_SITE_FRESH_MAX = 24;
 export const HOME_SITE_FRESH_INITIAL = 15;
 
@@ -29,10 +31,10 @@ export const HOME_FEATURED_EDITORIAL_FILTERS: CatalogFiltersState = {
   min_rating: "",
 };
 
-/** Hero pools need full catalog DTO (backdrop, is_featured) — not carousel cards. */
-export const HOME_HERO_HYBRID_MOVIES_FILTERS: CatalogFiltersState = {
+/** Hero fill: newest uploads (full DTO for backdrop) — mirrors site_fresh ranking. */
+export const HOME_HERO_FRESH_MOVIES_FILTERS: CatalogFiltersState = {
   search: "",
-  sort: "popular_hybrid",
+  sort: "created",
   genres: [],
   countries: [],
   languages: [],
@@ -41,16 +43,9 @@ export const HOME_HERO_HYBRID_MOVIES_FILTERS: CatalogFiltersState = {
   min_rating: "",
 };
 
-export const HOME_HERO_HYBRID_SERIES_FILTERS: CatalogFiltersState = {
-  ...HOME_HERO_HYBRID_MOVIES_FILTERS,
-};
-
-export const HOME_LATEST_MOVIES_FILTERS: CatalogFiltersState = {
-  ...LATEST_CATALOG_FILTERS,
-};
-
-export const HOME_LATEST_SERIES_FILTERS: CatalogFiltersState = {
-  ...LATEST_CATALOG_FILTERS,
+export const HOME_HERO_FRESH_SERIES_FILTERS: CatalogFiltersState = {
+  ...HOME_HERO_FRESH_MOVIES_FILTERS,
+  sort: "episode_arrived",
 };
 
 export const HOME_TOP_RATED_FILTERS: CatalogFiltersState = {
@@ -161,16 +156,6 @@ function withKind(
   return items.map((item) => ({ ...item, catalogKind: kind }));
 }
 
-function itemRating(item: CatalogListItem): number | null {
-  const rating = item.rating ?? item.details.rating;
-
-  if (rating == null || Number.isNaN(rating)) {
-    return null;
-  }
-
-  return rating;
-}
-
 function hasHeroBackdrop(item: CatalogListItem): boolean {
   return Boolean(
     item.backdrop_url ??
@@ -179,6 +164,12 @@ function hasHeroBackdrop(item: CatalogListItem): boolean {
       item.poster_url ??
       item.poster_image,
   );
+}
+
+function isHomeCatalogVisible(item: CatalogListItem): boolean {
+  const visibility = normalizeCatalogVisibility(item.catalog_visibility);
+
+  return visibility === "catalog_search" || visibility === "catalog";
 }
 
 function dedupeFeaturedBySlug(items: FeaturedCatalogItem[]): FeaturedCatalogItem[] {
@@ -194,47 +185,40 @@ function dedupeFeaturedBySlug(items: FeaturedCatalogItem[]): FeaturedCatalogItem
   });
 }
 
+/**
+ * HomeHero merge:
+ * 1) Admin "نمایش در اسلایدر صفحه اصلی" (is_featured) first
+ * 2) Fill remainder with newest uploads (created_at / episode arrival), same order as site_fresh
+ */
 export function pickFeaturedHeroSlides(
-  newestMovies: CatalogListItem[],
-  newestSeries: CatalogListItem[],
-  hybridMovies: CatalogListItem[],
-  hybridSeries: CatalogListItem[],
-  featuredMovies: CatalogListItem[] = [],
-  featuredSeries: CatalogListItem[] = [],
+  featuredMovies: CatalogListItem[],
+  featuredSeries: CatalogListItem[],
+  freshMovies: CatalogListItem[] = [],
+  freshSeries: CatalogListItem[] = [],
   limit = HOME_FEATURED_SLIDES,
 ): FeaturedCatalogItem[] {
-  const editorialCandidates = dedupeFeaturedBySlug([
+  const editorial = dedupeFeaturedBySlug([
     ...withKind(filterHomeSliderItems(featuredMovies), "movie"),
     ...withKind(filterHomeSliderItems(featuredSeries), "series"),
-    ...withKind(filterHomeSliderItems(newestMovies), "movie"),
-    ...withKind(filterHomeSliderItems(newestSeries), "series"),
-    ...withKind(filterHomeSliderItems(hybridMovies), "movie"),
-    ...withKind(filterHomeSliderItems(hybridSeries), "series"),
-  ]).filter(
-    (item) => item.is_featured && hasHeroBackdrop(item),
-  );
+  ])
+    .filter((item) => item.is_featured && hasHeroBackdrop(item))
+    .slice(0, HOME_FEATURED_EDITORIAL_MAX);
 
-  const editorial = editorialCandidates.slice(0, HOME_FEATURED_EDITORIAL_MAX);
   const editorialSlugs = new Set(editorial.map((item) => item.slug));
+  const remaining = Math.max(0, limit - editorial.length);
 
-  const algorithmPool = dedupeFeaturedBySlug([
-    ...withKind(filterHomeSliderItems(hybridMovies), "movie"),
-    ...withKind(filterHomeSliderItems(hybridSeries), "series"),
-  ]).filter((item) => {
-    if (editorialSlugs.has(item.slug)) {
-      return false;
-    }
+  if (remaining === 0) {
+    return editorial.slice(0, limit);
+  }
 
-    if (!hasHeroBackdrop(item)) {
-      return false;
-    }
+  const uploadPool = sortFreshRail(
+    dedupeFeaturedBySlug([
+      ...withKind(freshMovies.filter(isHomeCatalogVisible), "movie"),
+      ...withKind(freshSeries.filter(isHomeCatalogVisible), "series"),
+    ]).filter((item) => !editorialSlugs.has(item.slug) && hasHeroBackdrop(item)),
+  ).slice(0, remaining);
 
-    const rating = itemRating(item);
-
-    return rating != null && rating >= HOME_HERO_MIN_RATING;
-  });
-
-  return [...editorial, ...algorithmPool].slice(0, limit);
+  return [...editorial, ...uploadPool].slice(0, limit);
 }
 
 export function sliceHomeRailItems<T extends CatalogListItem>(

@@ -19,12 +19,10 @@ type PoolPayload = {
 };
 
 type HomeCriticalApiPayload = {
-  latest_movies: PoolPayload;
-  latest_series: PoolPayload;
   editorial_featured_movies: PoolPayload;
   editorial_featured_series: PoolPayload;
-  hero_hybrid_movies: PoolPayload;
-  hero_hybrid_series: PoolPayload;
+  hero_fresh_movies: PoolPayload;
+  hero_fresh_series: PoolPayload;
   trending_movies: PoolPayload;
   trending_series: PoolPayload;
   trending_fallback_movies: PoolPayload;
@@ -95,12 +93,10 @@ async function readHomeCriticalBootstrap(): Promise<HomeCriticalData> {
     throw new Error("Home critical bootstrap payload is empty.");
   }
 
-  const latestMoviesResult = toCatalogResult(data.latest_movies);
-  const latestSeriesResult = toCatalogResult(data.latest_series);
   const editorialFeaturedMoviesResult = toCatalogResult(data.editorial_featured_movies);
   const editorialFeaturedSeriesResult = toCatalogResult(data.editorial_featured_series);
-  const heroHybridMoviesResult = toCatalogResult(data.hero_hybrid_movies);
-  const heroHybridSeriesResult = toCatalogResult(data.hero_hybrid_series);
+  const heroFreshMoviesResult = toCatalogResult(data.hero_fresh_movies ?? {});
+  const heroFreshSeriesResult = toCatalogResult(data.hero_fresh_series ?? {});
   const trendingMoviesResult = toCarouselResult(data.trending_movies);
   const trendingSeriesResult = toCarouselResult(data.trending_series);
   const trendingFallbackMoviesResult = toCarouselResult(data.trending_fallback_movies);
@@ -114,12 +110,10 @@ async function readHomeCriticalBootstrap(): Promise<HomeCriticalData> {
   );
 
   const heroSlides = pickFeaturedHeroSlides(
-    latestMoviesResult.items,
-    latestSeriesResult.items,
-    heroHybridMoviesResult.items,
-    heroHybridSeriesResult.items,
     editorialFeaturedMoviesResult.items,
     editorialFeaturedSeriesResult.items,
+    heroFreshMoviesResult.items,
+    heroFreshSeriesResult.items,
   );
 
   const trendingItems = pickTrendingHomeItems(
