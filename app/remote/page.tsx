@@ -1,7 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from "react";
 import {
   claimRemoteSession,
   createCommand,
@@ -36,21 +44,21 @@ function extractPairingFromText(raw: string): { ticket?: string; code?: string }
     const code = url.searchParams.get("code") || undefined;
     const hash = url.hash.replace(/^#/, "");
     const hashParams = new URLSearchParams(hash.includes("=") ? hash : "");
-    const ticket = hashParams.get("ticket") || url.searchParams.get("ticket") || undefined;
+    const ticket =
+      hashParams.get("ticket") || url.searchParams.get("ticket") || undefined;
     if (ticket || code) return { ticket: ticket || undefined, code: code || undefined };
   } catch {
     // not a URL
   }
 
-  if (/^\d{6}$/.test(text.replace(/\D/g, "").slice(0, 6)) && text.replace(/\D/g, "").length === 6) {
-    return { code: text.replace(/\D/g, "").slice(0, 6) };
-  }
-
-  if (text.length >= 16 && !/\s/.test(text)) {
-    return { ticket: text };
-  }
-
+  const digits = text.replace(/\D/g, "");
+  if (digits.length === 6) return { code: digits };
+  if (text.length >= 16 && !/\s/.test(text)) return { ticket: text };
   return {};
+}
+
+function onlyDigits(value: string): string {
+  return value.replace(/\D/g, "").slice(0, 6);
 }
 
 export default function RemotePage() {
@@ -61,28 +69,67 @@ export default function RemotePage() {
   const [message, setMessage] = useState("");
   const [searchText, setSearchText] = useState("");
   const [scanning, setScanning] = useState(false);
-  const hiddenInputRef = useRef<HTMLInputElement>(null);
+  const digitRefs = useRef<Array<HTMLInputElement | null>>([]);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<number | null>(null);
+  const claimLockRef = useRef(false);
 
   const connected = status === "connected" && !!sessionId && !!remoteToken;
-  const codeDigits = code.padEnd(6, " ").slice(0, 6).split("");
+  const digits = useMemo(() => {
+    const padded = onlyDigits(code).padEnd(6, " ");
+    return padded.slice(0, 6).split("");
+  }, [code]);
+
+  const stopScanner = useCallback(() => {
+    if (scanTimerRef.current !== null) {
+      window.clearInterval(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setScanning(false);
+  }, []);
+
+  const claimWith = useCallback(async (input: { code?: string; ticket?: string }) => {
+    if (claimLockRef.current) return;
+    claimLockRef.current = true;
+    setStatus("claiming");
+    setMessage("");
+    try {
+      const claimed = await claimRemoteSession(input);
+      setSessionId(claimed.sessionId);
+      setRemoteToken(claimed.remoteToken);
+      setStatus("connected");
+      setMessage("متصل شد");
+      window.history.replaceState({}, "", "/remote");
+      stopScanner();
+    } catch (error) {
+      setStatus("error");
+      setMessage(error instanceof Error ? error.message : "خطای اتصال");
+    } finally {
+      claimLockRef.current = false;
+    }
+  }, [stopScanner]);
 
   useEffect(() => {
     const ticket = readTicketFromHash();
-    const queryCode = readCodeFromQuery();
-    if (queryCode) setCode(queryCode.replace(/\D/g, "").slice(0, 6));
+    const queryCode = onlyDigits(readCodeFromQuery());
+    if (queryCode) setCode(queryCode);
 
     if (ticket) {
       void claimWith({ ticket });
+    } else if (queryCode.length === 6) {
+      // Pre-fill only; user taps اتصال to avoid burning rate-limit.
+      window.setTimeout(() => digitRefs.current[5]?.focus(), 50);
+    } else {
+      window.setTimeout(() => digitRefs.current[0]?.focus(), 50);
     }
 
     return () => {
       stopScanner();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [claimWith, stopScanner]);
 
   const statusLabel = useMemo(() => {
     switch (status) {
@@ -99,39 +146,14 @@ export default function RemotePage() {
     }
   }, [status]);
 
-  const claimWith = async (input: { code?: string; ticket?: string }) => {
-    setStatus("claiming");
-    setMessage("");
-    try {
-      const claimed = await claimRemoteSession(input);
-      setSessionId(claimed.sessionId);
-      setRemoteToken(claimed.remoteToken);
-      setStatus("connected");
-      setMessage("متصل شد");
-      window.history.replaceState({}, "", "/remote");
-      stopScanner();
-    } catch (error) {
-      setStatus("error");
-      setMessage(error instanceof Error ? error.message : "خطای اتصال");
-    }
-  };
-
   const claimManual = async () => {
-    if (code.length !== 6) {
+    const next = onlyDigits(code);
+    if (next.length !== 6) {
       setMessage("کد باید ۶ رقم باشد.");
+      digitRefs.current[Math.min(next.length, 5)]?.focus();
       return;
     }
-    await claimWith({ code });
-  };
-
-  const stopScanner = () => {
-    if (scanTimerRef.current !== null) {
-      window.clearInterval(scanTimerRef.current);
-      scanTimerRef.current = null;
-    }
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    setScanning(false);
+    await claimWith({ code: next });
   };
 
   const startScanner = async () => {
@@ -150,7 +172,7 @@ export default function RemotePage() {
       setMessage(
         "اسکنر QR در این مرورگر در دسترس نیست. کد ۶ رقمی را دستی وارد کنید.",
       );
-      hiddenInputRef.current?.focus();
+      digitRefs.current[0]?.focus();
       return;
     }
 
@@ -162,7 +184,6 @@ export default function RemotePage() {
       });
       streamRef.current = stream;
 
-      // Wait one frame so the <video> mounts after setScanning(true).
       await new Promise<void>((resolve) => {
         window.requestAnimationFrame(() => resolve());
       });
@@ -203,7 +224,7 @@ export default function RemotePage() {
     } catch {
       stopScanner();
       setMessage("دسترسی به دوربین ممکن نشد. کد را دستی وارد کنید.");
-      hiddenInputRef.current?.focus();
+      digitRefs.current[0]?.focus();
     }
   };
 
@@ -230,9 +251,55 @@ export default function RemotePage() {
     setMessage("ریموت قطع شد");
   };
 
-  const onCodeChange = (value: string) => {
-    const next = value.replace(/\D/g, "").slice(0, 6);
+  const setDigitAt = (index: number, raw: string) => {
+    const char = onlyDigits(raw).slice(-1);
+    const current = onlyDigits(code).padEnd(6, " ").split("");
+    current[index] = char || " ";
+    const next = current.join("").replace(/\s/g, "");
     setCode(next);
+    if (char && index < 5) {
+      digitRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const onDigitKeyDown = (index: number, event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Backspace") {
+      event.preventDefault();
+      const current = onlyDigits(code);
+      if (current[index]) {
+        const chars = current.padEnd(6, " ").split("");
+        chars[index] = " ";
+        setCode(chars.join("").replace(/\s/g, ""));
+      } else if (index > 0) {
+        const chars = current.padEnd(6, " ").split("");
+        chars[index - 1] = " ";
+        setCode(chars.join("").replace(/\s/g, ""));
+        digitRefs.current[index - 1]?.focus();
+      }
+      return;
+    }
+    if (event.key === "ArrowLeft" && index > 0) {
+      event.preventDefault();
+      digitRefs.current[index - 1]?.focus();
+    }
+    if (event.key === "ArrowRight" && index < 5) {
+      event.preventDefault();
+      digitRefs.current[index + 1]?.focus();
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void claimManual();
+    }
+  };
+
+  const onPasteDigits = (event: ClipboardEvent<HTMLInputElement>) => {
+    const text = event.clipboardData.getData("text");
+    const parsed = extractPairingFromText(text);
+    if (parsed.code) {
+      event.preventDefault();
+      setCode(parsed.code);
+      digitRefs.current[5]?.focus();
+    }
   };
 
   return (
@@ -286,52 +353,39 @@ export default function RemotePage() {
               کد ۶ رقمی را از تلویزیون خود اینجا وارد کنید.
             </p>
 
-            <div className="relative w-full max-w-sm">
-              <button
-                type="button"
-                className="w-full rounded-2xl bg-[#1f1f1f] px-4 py-5"
-                onClick={() => hiddenInputRef.current?.focus()}
-              >
-                <div className="flex justify-center gap-3" dir="ltr">
-                  {codeDigits.map((digit, index) => {
-                    const filled = digit.trim() !== "";
-                    const active = index === Math.min(code.length, 5);
-                    return (
-                      <span
-                        key={index}
-                        className={`inline-flex h-8 w-6 items-end justify-center border-b-2 text-2xl font-bold ${
-                          active ? "border-[#e11d48]" : "border-white/35"
-                        }`}
-                      >
-                        {filled ? digit : ""}
-                      </span>
-                    );
-                  })}
-                </div>
-              </button>
-              <input
-                ref={hiddenInputRef}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                value={code}
-                onChange={(event) => onCodeChange(event.target.value)}
-                onPaste={(event) => {
-                  const text = event.clipboardData.getData("text");
-                  const parsed = extractPairingFromText(text);
-                  if (parsed.code) {
-                    event.preventDefault();
-                    onCodeChange(parsed.code);
-                  }
-                }}
-                className="absolute inset-0 cursor-text opacity-0"
-                aria-label="کد ۶ رقمی اتصال"
-              />
+            <div
+              className="flex w-full max-w-sm justify-center gap-2 rounded-2xl bg-[#1f1f1f] px-4 py-5"
+              dir="ltr"
+            >
+              {digits.map((digit, index) => {
+                const filled = digit.trim() !== "";
+                const active = onlyDigits(code).length === index;
+                return (
+                  <input
+                    key={index}
+                    ref={(el) => {
+                      digitRefs.current[index] = el;
+                    }}
+                    inputMode="numeric"
+                    autoComplete={index === 0 ? "one-time-code" : "off"}
+                    maxLength={1}
+                    value={filled ? digit : ""}
+                    onChange={(event) => setDigitAt(index, event.target.value)}
+                    onKeyDown={(event) => onDigitKeyDown(index, event)}
+                    onPaste={onPasteDigits}
+                    onFocus={(event) => event.currentTarget.select()}
+                    aria-label={`رقم ${index + 1}`}
+                    className={`h-12 w-10 border-b-2 bg-transparent text-center text-2xl font-bold outline-none ${
+                      active ? "border-[#e11d48]" : "border-white/35"
+                    }`}
+                  />
+                );
+              })}
             </div>
 
             <button
               type="button"
-              disabled={code.length !== 6 || status === "claiming"}
+              disabled={onlyDigits(code).length !== 6 || status === "claiming"}
               onClick={() => void claimManual()}
               className="w-full max-w-sm rounded-2xl bg-[#2a2a2a] px-4 py-4 text-base font-bold disabled:opacity-40"
             >

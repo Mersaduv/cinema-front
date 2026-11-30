@@ -1,5 +1,3 @@
-import { apiClient } from "../api";
-
 export type RemoteClaimResult = {
   sessionId: string;
   remoteToken: string;
@@ -14,17 +12,76 @@ export type RemoteCommandPayload = {
   payload: Record<string, unknown>;
 };
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8005/api";
+/** Prefer same-origin /api on the beta gateway; fall back to env. */
+export function resolveRemoteApiBase(): string {
+  if (typeof window !== "undefined") {
+    const { protocol, hostname, port, origin } = window.location;
+    // Beta gateway (8010) or any host that reverse-proxies /api
+    if (port === "8010" || hostname === "cinema.af" || hostname === "www.cinema.af") {
+      return `${origin}/api`;
+    }
+    // Direct LAN beta API
+    if (hostname === "172.27.86.14") {
+      return `${protocol}//${hostname}:8006/api`;
+    }
+  }
+  return (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8005/api").replace(
+    /\/$/,
+    "",
+  );
+}
+
+async function parseJson(response: Response): Promise<{
+  success?: boolean;
+  message?: string;
+  data?: RemoteClaimResult;
+  retryAfter?: number;
+}> {
+  try {
+    return (await response.json()) as {
+      success?: boolean;
+      message?: string;
+      data?: RemoteClaimResult;
+      retryAfter?: number;
+    };
+  } catch {
+    return {};
+  }
+}
 
 export async function claimRemoteSession(input: {
   code?: string;
   ticket?: string;
 }): Promise<RemoteClaimResult> {
-  const response = await apiClient.post<RemoteClaimResult>("/remote/claim", input);
-  if (!response.success || !response.data) {
-    throw new Error(response.message || "اتصال به تلویزیون ناموفق بود.");
+  const API_BASE_URL = resolveRemoteApiBase();
+  const response = await fetch(`${API_BASE_URL}/remote/claim`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input),
+    cache: "no-store",
+  });
+
+  const json = await parseJson(response);
+
+  if (response.status === 429) {
+    const retry =
+      json.retryAfter ||
+      Number(response.headers.get("Retry-After") || "0") ||
+      60;
+    throw new Error(
+      json.message ||
+        `تلاش بیش از حد. حدود ${retry} ثانیه صبر کنید و دوباره امتحان کنید.`,
+    );
   }
-  return response.data;
+
+  if (!response.ok || json.success === false || !json.data) {
+    throw new Error(json.message || "اتصال به تلویزیون ناموفق بود.");
+  }
+
+  return json.data;
 }
 
 export async function sendRemoteCommand(
@@ -32,6 +89,7 @@ export async function sendRemoteCommand(
   remoteToken: string,
   command: RemoteCommandPayload,
 ): Promise<void> {
+  const API_BASE_URL = resolveRemoteApiBase();
   const response = await fetch(
     `${API_BASE_URL}/remote/sessions/${encodeURIComponent(sessionId)}/commands`,
     {
@@ -47,10 +105,7 @@ export async function sendRemoteCommand(
     },
   );
 
-  const json = (await response.json().catch(() => ({}))) as {
-    success?: boolean;
-    message?: string;
-  };
+  const json = await parseJson(response);
 
   if (!response.ok || json.success === false) {
     throw new Error(json.message || `ارسال فرمان ناموفق (${response.status})`);
