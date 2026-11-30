@@ -602,6 +602,36 @@ export class PlayerController {
     return this.fsm.getState();
   }
 
+  /** Public snapshot for remote/TV adapters (does not require store). */
+  getSnapshot(): PlayerControllerSnapshot {
+    const video = this.video;
+    const useDubOutput =
+      this.externalDubActive && this.sync.audio.isAttached();
+
+    return {
+      fsmState: this.fsm.getState(),
+      currentTime: video?.currentTime ?? 0,
+      duration: video?.duration ?? 0,
+      bufferedEnd: this.readBufferedEnd(),
+      isPlaying: video ? !video.paused : false,
+      isMuted: useDubOutput
+        ? this.sync.audio.getMuted()
+        : (video?.muted ?? false),
+      volume: useDubOutput
+        ? this.sync.audio.getVolume()
+        : (video?.volume ?? this.outputVolume),
+      playbackRate: video?.playbackRate ?? 1,
+      readyState: video?.readyState ?? 0,
+      error: this.errorMessage,
+      recoveryPhase: this.recoveryPhase,
+      recoveryAttempt: this.recoveryAttempt,
+      usingHlsJs: this.engine?.usesHlsJs() ?? false,
+      engineId: this.engineId,
+      platformFamily: this.platformFamily,
+      autoQualityLabel: this.engine?.getAutoLevelLabel() ?? "",
+    };
+  }
+
   private wireEngineEvents(): void {
     this.eventBus.on("manifestParsed", () => {
       this.clearWatchdog();

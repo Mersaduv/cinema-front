@@ -1,0 +1,560 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  claimRemoteSession,
+  createCommand,
+  sendRemoteCommand,
+} from "../lib/remote/api";
+
+type ConnState =
+  | "idle"
+  | "claiming"
+  | "connected"
+  | "error"
+  | "disconnected";
+
+function readTicketFromHash(): string {
+  if (typeof window === "undefined") return "";
+  const fragment = window.location.hash.replace(/^#/, "");
+  const params = new URLSearchParams(fragment.includes("=") ? fragment : "");
+  return params.get("ticket") || "";
+}
+
+function readCodeFromQuery(): string {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get("code") || "";
+}
+
+function extractPairingFromText(raw: string): { ticket?: string; code?: string } {
+  const text = raw.trim();
+  if (!text) return {};
+
+  try {
+    const url = new URL(text);
+    const code = url.searchParams.get("code") || undefined;
+    const hash = url.hash.replace(/^#/, "");
+    const hashParams = new URLSearchParams(hash.includes("=") ? hash : "");
+    const ticket = hashParams.get("ticket") || url.searchParams.get("ticket") || undefined;
+    if (ticket || code) return { ticket: ticket || undefined, code: code || undefined };
+  } catch {
+    // not a URL
+  }
+
+  if (/^\d{6}$/.test(text.replace(/\D/g, "").slice(0, 6)) && text.replace(/\D/g, "").length === 6) {
+    return { code: text.replace(/\D/g, "").slice(0, 6) };
+  }
+
+  if (text.length >= 16 && !/\s/.test(text)) {
+    return { ticket: text };
+  }
+
+  return {};
+}
+
+export default function RemotePage() {
+  const [code, setCode] = useState("");
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [remoteToken, setRemoteToken] = useState<string | null>(null);
+  const [status, setStatus] = useState<ConnState>("idle");
+  const [message, setMessage] = useState("");
+  const [searchText, setSearchText] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const hiddenInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const scanTimerRef = useRef<number | null>(null);
+
+  const connected = status === "connected" && !!sessionId && !!remoteToken;
+  const codeDigits = code.padEnd(6, " ").slice(0, 6).split("");
+
+  useEffect(() => {
+    const ticket = readTicketFromHash();
+    const queryCode = readCodeFromQuery();
+    if (queryCode) setCode(queryCode.replace(/\D/g, "").slice(0, 6));
+
+    if (ticket) {
+      void claimWith({ ticket });
+    }
+
+    return () => {
+      stopScanner();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const statusLabel = useMemo(() => {
+    switch (status) {
+      case "claiming":
+        return "در حال اتصال…";
+      case "connected":
+        return "متصل";
+      case "error":
+        return "خطا";
+      case "disconnected":
+        return "قطع شد";
+      default:
+        return "آماده اتصال";
+    }
+  }, [status]);
+
+  const claimWith = async (input: { code?: string; ticket?: string }) => {
+    setStatus("claiming");
+    setMessage("");
+    try {
+      const claimed = await claimRemoteSession(input);
+      setSessionId(claimed.sessionId);
+      setRemoteToken(claimed.remoteToken);
+      setStatus("connected");
+      setMessage("متصل شد");
+      window.history.replaceState({}, "", "/remote");
+      stopScanner();
+    } catch (error) {
+      setStatus("error");
+      setMessage(error instanceof Error ? error.message : "خطای اتصال");
+    }
+  };
+
+  const claimManual = async () => {
+    if (code.length !== 6) {
+      setMessage("کد باید ۶ رقم باشد.");
+      return;
+    }
+    await claimWith({ code });
+  };
+
+  const stopScanner = () => {
+    if (scanTimerRef.current !== null) {
+      window.clearInterval(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setScanning(false);
+  };
+
+  const startScanner = async () => {
+    setMessage("");
+    stopScanner();
+
+    const Detector = (
+      window as Window & {
+        BarcodeDetector?: new (options?: { formats: string[] }) => {
+          detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue: string }>>;
+        };
+      }
+    ).BarcodeDetector;
+
+    if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+      setMessage(
+        "اسکنر QR در این مرورگر در دسترس نیست. کد ۶ رقمی را دستی وارد کنید.",
+      );
+      hiddenInputRef.current?.focus();
+      return;
+    }
+
+    try {
+      setScanning(true);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      streamRef.current = stream;
+
+      // Wait one frame so the <video> mounts after setScanning(true).
+      await new Promise<void>((resolve) => {
+        window.requestAnimationFrame(() => resolve());
+      });
+
+      const video = videoRef.current;
+      if (!video) {
+        stopScanner();
+        setMessage("راه‌اندازی دوربین ناموفق بود. کد را دستی وارد کنید.");
+        return;
+      }
+      video.srcObject = stream;
+      await video.play();
+
+      const detector = new Detector({ formats: ["qr_code"] });
+      scanTimerRef.current = window.setInterval(() => {
+        void (async () => {
+          if (!videoRef.current || videoRef.current.readyState < 2) return;
+          try {
+            const codes = await detector.detect(videoRef.current);
+            const raw = codes[0]?.rawValue;
+            if (!raw) return;
+            const parsed = extractPairingFromText(raw);
+            if (parsed.ticket) {
+              stopScanner();
+              await claimWith({ ticket: parsed.ticket });
+              return;
+            }
+            if (parsed.code) {
+              setCode(parsed.code);
+              stopScanner();
+              await claimWith({ code: parsed.code });
+            }
+          } catch {
+            // keep scanning
+          }
+        })();
+      }, 700);
+    } catch {
+      stopScanner();
+      setMessage("دسترسی به دوربین ممکن نشد. کد را دستی وارد کنید.");
+      hiddenInputRef.current?.focus();
+    }
+  };
+
+  const dispatch = async (
+    type: "remote.key" | "remote.navigate" | "remote.text" | "remote.media",
+    payload: Record<string, unknown>,
+  ) => {
+    if (!sessionId || !remoteToken) return;
+    try {
+      await sendRemoteCommand(
+        sessionId,
+        remoteToken,
+        createCommand(type, payload),
+      );
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "ارسال ناموفق");
+    }
+  };
+
+  const disconnect = () => {
+    setSessionId(null);
+    setRemoteToken(null);
+    setStatus("disconnected");
+    setMessage("ریموت قطع شد");
+  };
+
+  const onCodeChange = (value: string) => {
+    const next = value.replace(/\D/g, "").slice(0, 6);
+    setCode(next);
+  };
+
+  return (
+    <div className="min-h-screen bg-black text-white" dir="rtl">
+      <div className="mx-auto flex min-h-screen w-full max-w-md flex-col px-4 py-6">
+        {!connected ? (
+          <section className="flex flex-1 flex-col items-center justify-center gap-5">
+            <h1 className="sr-only">اتصال ریموت مجازی</h1>
+
+            <div className="relative w-full max-w-sm overflow-hidden rounded-2xl bg-[#141414]">
+              <div className="pointer-events-none absolute inset-3 border border-transparent">
+                <span className="absolute left-0 top-0 h-8 w-8 border-l-2 border-t-2 border-white" />
+                <span className="absolute right-0 top-0 h-8 w-8 border-r-2 border-t-2 border-white" />
+                <span className="absolute bottom-0 left-0 h-8 w-8 border-b-2 border-l-2 border-white" />
+                <span className="absolute bottom-0 right-0 h-8 w-8 border-b-2 border-r-2 border-white" />
+              </div>
+
+              {scanning ? (
+                <video
+                  ref={videoRef}
+                  className="aspect-[4/3] w-full object-cover"
+                  muted
+                  playsInline
+                />
+              ) : (
+                <div className="flex aspect-[4/3] w-full items-center justify-center">
+                  <button
+                    type="button"
+                    onClick={() => void startScanner()}
+                    className="rounded-xl bg-[#2a2a2a] px-6 py-3 text-base font-semibold text-white"
+                  >
+                    اسکن QR کد
+                  </button>
+                </div>
+              )}
+
+              {scanning ? (
+                <button
+                  type="button"
+                  onClick={stopScanner}
+                  className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-4 py-2 text-sm"
+                >
+                  توقف اسکن
+                </button>
+              ) : null}
+            </div>
+
+            <div className="text-sm text-white/70">یا</div>
+
+            <p className="text-center text-sm text-white/80">
+              کد ۶ رقمی را از تلویزیون خود اینجا وارد کنید.
+            </p>
+
+            <div className="relative w-full max-w-sm">
+              <button
+                type="button"
+                className="w-full rounded-2xl bg-[#1f1f1f] px-4 py-5"
+                onClick={() => hiddenInputRef.current?.focus()}
+              >
+                <div className="flex justify-center gap-3" dir="ltr">
+                  {codeDigits.map((digit, index) => {
+                    const filled = digit.trim() !== "";
+                    const active = index === Math.min(code.length, 5);
+                    return (
+                      <span
+                        key={index}
+                        className={`inline-flex h-8 w-6 items-end justify-center border-b-2 text-2xl font-bold ${
+                          active ? "border-[#e11d48]" : "border-white/35"
+                        }`}
+                      >
+                        {filled ? digit : ""}
+                      </span>
+                    );
+                  })}
+                </div>
+              </button>
+              <input
+                ref={hiddenInputRef}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={code}
+                onChange={(event) => onCodeChange(event.target.value)}
+                onPaste={(event) => {
+                  const text = event.clipboardData.getData("text");
+                  const parsed = extractPairingFromText(text);
+                  if (parsed.code) {
+                    event.preventDefault();
+                    onCodeChange(parsed.code);
+                  }
+                }}
+                className="absolute inset-0 cursor-text opacity-0"
+                aria-label="کد ۶ رقمی اتصال"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={code.length !== 6 || status === "claiming"}
+              onClick={() => void claimManual()}
+              className="w-full max-w-sm rounded-2xl bg-[#2a2a2a] px-4 py-4 text-base font-bold disabled:opacity-40"
+            >
+              {status === "claiming" ? "در حال اتصال…" : "اتصال"}
+            </button>
+
+            {message ? (
+              <p className="text-center text-sm text-rose-300">{message}</p>
+            ) : (
+              <p className="text-center text-xs text-white/45">
+                اگر دوربین کار نکرد، همان کد تلویزیون را دستی وارد کنید.
+              </p>
+            )}
+
+            <Link href="/" className="mt-2 text-[#e11d48]">
+              بازگشت به سینما
+            </Link>
+          </section>
+        ) : (
+          <>
+            <header className="mb-4 flex items-center justify-between">
+              <button
+                type="button"
+                className="flex h-12 w-12 items-center justify-center rounded-full bg-[#e11d48]"
+                onClick={disconnect}
+                aria-label="قطع اتصال"
+              >
+                ✕
+              </button>
+              <div className="text-lg font-bold">خانه</div>
+              <button
+                type="button"
+                className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10"
+                onClick={() =>
+                  void dispatch("remote.navigate", { destination: "search" })
+                }
+                aria-label="جستجو"
+              >
+                ⌕
+              </button>
+            </header>
+
+            <div className="mb-3 text-center text-sm text-white/70">
+              وضعیت: <span className="text-white">{statusLabel}</span>
+              {message ? <div className="mt-1 text-rose-300">{message}</div> : null}
+            </div>
+
+            <div className="mx-auto mb-6 grid w-[280px] grid-cols-3 grid-rows-3 gap-2">
+              <div />
+              <PadButton
+                label="▲"
+                onClick={() =>
+                  void dispatch("remote.key", { key: "UP", action: "down" })
+                }
+              />
+              <div />
+              <PadButton
+                label="◀"
+                onClick={() =>
+                  void dispatch("remote.key", { key: "LEFT", action: "down" })
+                }
+              />
+              <PadButton
+                label="OK"
+                primary
+                onClick={() =>
+                  void dispatch("remote.key", { key: "OK", action: "down" })
+                }
+              />
+              <PadButton
+                label="▶"
+                onClick={() =>
+                  void dispatch("remote.key", { key: "RIGHT", action: "down" })
+                }
+              />
+              <div />
+              <PadButton
+                label="▼"
+                onClick={() =>
+                  void dispatch("remote.key", { key: "DOWN", action: "down" })
+                }
+              />
+              <div />
+            </div>
+
+            <div className="mb-4 grid grid-cols-3 gap-3">
+              <PadButton
+                label="خانه"
+                onClick={() =>
+                  void dispatch("remote.key", { key: "HOME", action: "down" })
+                }
+              />
+              <PadButton
+                label="بازگشت"
+                onClick={() =>
+                  void dispatch("remote.key", { key: "BACK", action: "down" })
+                }
+              />
+              <PadButton
+                label="⏯"
+                onClick={() => void dispatch("remote.media", { action: "toggle" })}
+              />
+            </div>
+
+            <div className="mb-6 grid grid-cols-4 gap-2">
+              <PadButton
+                label="-10ث"
+                onClick={() =>
+                  void dispatch("remote.media", {
+                    action: "seek_backward",
+                    seconds: 10,
+                  })
+                }
+              />
+              <PadButton
+                label="+10ث"
+                onClick={() =>
+                  void dispatch("remote.media", {
+                    action: "seek_forward",
+                    seconds: 10,
+                  })
+                }
+              />
+              <PadButton
+                label="🔊-"
+                onClick={() =>
+                  void dispatch("remote.media", { action: "volume_down" })
+                }
+              />
+              <PadButton
+                label="🔊+"
+                onClick={() =>
+                  void dispatch("remote.media", { action: "volume_up" })
+                }
+              />
+            </div>
+
+            <div className="mb-4 grid grid-cols-3 gap-2">
+              <Shortcut
+                label="کانال‌ها"
+                onClick={() =>
+                  void dispatch("remote.navigate", { destination: "channels" })
+                }
+              />
+              <Shortcut
+                label="سریال‌ها"
+                onClick={() =>
+                  void dispatch("remote.navigate", { destination: "series" })
+                }
+              />
+              <Shortcut
+                label="فیلم‌ها"
+                onClick={() =>
+                  void dispatch("remote.navigate", { destination: "movies" })
+                }
+              />
+            </div>
+
+            <div className="mt-auto rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+              <div className="mb-2 text-sm text-white/70">ارسال متن به جستجوی TV</div>
+              <div className="flex gap-2">
+                <input
+                  value={searchText}
+                  maxLength={100}
+                  onChange={(event) => setSearchText(event.target.value)}
+                  className="flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-sm"
+                  placeholder="متن جستجو"
+                />
+                <button
+                  type="button"
+                  disabled={!searchText.trim()}
+                  className="rounded-xl bg-white/10 px-3 py-2 disabled:opacity-40"
+                  onClick={() =>
+                    void dispatch("remote.text", { value: searchText.trim() })
+                  }
+                >
+                  ارسال
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PadButton({
+  label,
+  onClick,
+  primary,
+}: {
+  label: string;
+  onClick: () => void;
+  primary?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex h-16 items-center justify-center rounded-2xl text-lg font-bold ${
+        primary ? "bg-[#e11d48]" : "bg-[#1a1f29]"
+      }`}
+    >
+      {label}
+    </button>
+  );
+}
+
+function Shortcut({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded-full bg-[#1a1f29] px-3 py-3 text-sm font-semibold"
+    >
+      {label}
+    </button>
+  );
+}

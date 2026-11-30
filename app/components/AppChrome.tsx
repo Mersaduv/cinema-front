@@ -24,6 +24,7 @@ export default function AppChrome({
   const isAuthFullBleedRoute =
     pathname === "/signup" ||
     pathname === "/tv-login" ||
+    pathname === "/remote" ||
     pathname === "/adminbod" ||
     pathname?.startsWith("/forgot-password");
   const isHomeRoute = pathname === "/";

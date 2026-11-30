@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { PlayerController } from "../core/PlayerController";
+import { PlayerRemoteAdapter } from "../services/PlayerRemoteAdapter";
+import { registerPlayerRemoteAdapter } from "../services/playerRemoteRegistry";
 import type { SubtitleLayerHandle } from "../components/SubtitleLayer";
 import {
   loadPlayerPreferences,
@@ -659,6 +661,9 @@ export function usePlayer({
     });
 
     controllerRef.current = controller;
+    const remoteAdapter = new PlayerRemoteAdapter(controller);
+    remoteAdapter.setTitle(mediaRef.current.title ?? null);
+    registerPlayerRemoteAdapter(remoteAdapter);
 
     controller.eventBus.on("manifestParsed", () => {
       syncTrackOptions();
@@ -809,6 +814,7 @@ export function usePlayer({
         window.clearInterval(countdownTimerRef.current);
       }
       prefetchAbortRef.current?.abort();
+      registerPlayerRemoteAdapter(null);
       controller.destroy();
       controllerRef.current = null;
       loadedSrcRef.current = null;
