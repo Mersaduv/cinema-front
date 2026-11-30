@@ -228,20 +228,19 @@ export default function RemotePage() {
     }
   };
 
-  const dispatch = async (
+  const dispatch = (
     type: "remote.key" | "remote.navigate" | "remote.text" | "remote.media",
     payload: Record<string, unknown>,
   ) => {
     if (!sessionId || !remoteToken) return;
-    try {
-      await sendRemoteCommand(
-        sessionId,
-        remoteToken,
-        createCommand(type, payload),
-      );
-    } catch (error) {
+    // Fire-and-forget: waiting on each D-pad press made TV navigation feel laggy.
+    void sendRemoteCommand(
+      sessionId,
+      remoteToken,
+      createCommand(type, payload),
+    ).catch((error) => {
       setMessage(error instanceof Error ? error.message : "ارسال ناموفق");
-    }
+    });
   };
 
   const disconnect = () => {
