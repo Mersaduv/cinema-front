@@ -433,7 +433,11 @@ export default function RemotePage() {
               {message ? <div className="mt-1 text-rose-300">{message}</div> : null}
             </div>
 
-            <div className="mx-auto mb-6 grid w-[280px] grid-cols-3 grid-rows-3 gap-2">
+            {/* dir=ltr keeps visual ◀/▶ mapped to real LEFT/RIGHT (RTL page was swapping them). */}
+            <div
+              className="mx-auto mb-6 grid w-[280px] grid-cols-3 grid-rows-3 gap-2"
+              dir="ltr"
+            >
               <div />
               <PadButton
                 label="▲"
@@ -471,7 +475,7 @@ export default function RemotePage() {
               <div />
             </div>
 
-            <div className="mb-4 grid grid-cols-3 gap-3">
+            <div className="mb-4 grid grid-cols-3 gap-3" dir="ltr">
               <PadButton
                 label="خانه"
                 onClick={() =>
@@ -490,7 +494,7 @@ export default function RemotePage() {
               />
             </div>
 
-            <div className="mb-6 grid grid-cols-4 gap-2">
+            <div className="mb-6 grid grid-cols-4 gap-2" dir="ltr">
               <PadButton
                 label="-10ث"
                 onClick={() =>
@@ -523,13 +527,7 @@ export default function RemotePage() {
               />
             </div>
 
-            <div className="mb-4 grid grid-cols-3 gap-2">
-              <Shortcut
-                label="کانال‌ها"
-                onClick={() =>
-                  void dispatch("remote.navigate", { destination: "channels" })
-                }
-              />
+            <div className="mb-4 grid grid-cols-2 gap-2">
               <Shortcut
                 label="سریال‌ها"
                 onClick={() =>
