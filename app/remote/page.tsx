@@ -104,6 +104,12 @@ export default function RemotePage() {
       setMessage("متصل شد");
       window.history.replaceState({}, "", "/remote");
       stopScanner();
+      // Instantly wake the TV poller — fire-and-forget hello ping.
+      void sendRemoteCommand(
+        claimed.sessionId,
+        claimed.remoteToken,
+        createCommand("remote.media", { action: "ping" }),
+      ).catch(() => undefined);
     } catch (error) {
       setStatus("error");
       setMessage(error instanceof Error ? error.message : "خطای اتصال");
@@ -386,7 +392,7 @@ export default function RemotePage() {
               type="button"
               disabled={onlyDigits(code).length !== 6 || status === "claiming"}
               onClick={() => void claimManual()}
-              className="w-full max-w-sm rounded-2xl bg-[#2a2a2a] px-4 py-4 text-base font-bold disabled:opacity-40"
+              className="w-full max-w-sm rounded-2xl bg-[#5a5a5a] px-4 py-4 text-base font-bold text-white transition hover:bg-[#6a6a6a] disabled:cursor-not-allowed disabled:bg-[#3a3a3a] disabled:opacity-50"
             >
               {status === "claiming" ? "در حال اتصال…" : "اتصال"}
             </button>

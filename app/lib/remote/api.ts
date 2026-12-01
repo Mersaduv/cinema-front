@@ -62,7 +62,9 @@ export async function claimRemoteSession(input: {
     },
     body: JSON.stringify(input),
     cache: "no-store",
-  });
+    // Hint browsers / gateways to prefer this latency-sensitive request.
+    priority: "high",
+  } as RequestInit);
 
   const json = await parseJson(response);
 
@@ -102,7 +104,9 @@ export async function sendRemoteCommand(
       },
       body: JSON.stringify(command),
       cache: "no-store",
-    },
+      keepalive: true,
+      priority: "high",
+    } as RequestInit,
   );
 
   const json = await parseJson(response);
