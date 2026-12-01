@@ -71,10 +71,22 @@ export class RemoteTransport {
     this.intentionalClose = false;
     this.setStatus("connecting");
 
-    this.connectInflight = this.connectOnce().finally(() => {
-      this.connectInflight = null;
-    });
-    return this.connectInflight;
+    const run = this.connectOnce().then(
+      () => undefined,
+      (err: unknown) => {
+        throw err;
+      },
+    );
+    this.connectInflight = run;
+    void run.then(
+      () => {
+        if (this.connectInflight === run) this.connectInflight = null;
+      },
+      () => {
+        if (this.connectInflight === run) this.connectInflight = null;
+      },
+    );
+    return run;
   }
 
   private async connectOnce(): Promise<void> {
