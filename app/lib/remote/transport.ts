@@ -90,6 +90,20 @@ export class RemoteTransport {
   }
 
   private async connectOnce(): Promise<void> {
+    // Soft replace: tell TV this is a reconnect blip, not a leave.
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      try {
+        this.socket.send(
+          JSON.stringify({
+            type: "status",
+            state: "reconnecting",
+            role: "phone",
+          }),
+        );
+      } catch {
+        // ignore
+      }
+    }
     // Drop any prior socket WITHOUT letting its onclose schedule another reconnect.
     this.detachSocket(false);
 
