@@ -15,6 +15,8 @@ import {
   createCommand,
   sendRemoteCommand,
 } from "../lib/remote/api";
+import { screenFromRemotePath } from "../lib/remote/protocol";
+import { RemoteTransport, syncRemoteUrl } from "../lib/remote/transport";
 
 type ConnState =
   | "idle"
@@ -74,8 +76,27 @@ export default function RemotePage() {
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<number | null>(null);
   const claimLockRef = useRef(false);
+  const transportRef = useRef<RemoteTransport | null>(null);
+  const [screenLabel, setScreenLabel] = useState("خانه");
 
   const connected = status === "connected" && !!sessionId && !!remoteToken;
+
+  const screenTitle = (screen: string): string => {
+    const map: Record<string, string> = {
+      home: "خانه",
+      movies: "فیلم‌ها",
+      series: "سریال‌ها",
+      channels: "کانال‌ها",
+      live: "کانال‌ها",
+      search: "جستجو",
+      settings: "تنظیمات",
+      profile: "حساب",
+      collections: "کالکشن‌ها",
+      history: "پخش‌شده",
+      player: "پخش",
+    };
+    return map[screen] || screen || "خانه";
+  };
   const digits = useMemo(() => {
     const padded = onlyDigits(code).padEnd(6, " ");
     return padded.slice(0, 6).split("");
@@ -102,14 +123,30 @@ export default function RemotePage() {
       setRemoteToken(claimed.remoteToken);
       setStatus("connected");
       setMessage("متصل شد");
-      window.history.replaceState({}, "", "/remote");
+      const initialScreen =
+        typeof window !== "undefined"
+          ? screenFromRemotePath(window.location.pathname)
+          : "home";
+      syncRemoteUrl(initialScreen === "remote" ? "home" : initialScreen);
+      setScreenLabel(screenTitle(initialScreen === "remote" ? "home" : initialScreen));
       stopScanner();
-      // Instantly wake the TV poller — fire-and-forget hello ping.
-      void sendRemoteCommand(
-        claimed.sessionId,
-        claimed.remoteToken,
-        createCommand("remote.media", { action: "ping" }),
-      ).catch(() => undefined);
+
+      transportRef.current?.disconnect();
+      const transport = new RemoteTransport(claimed.sessionId, claimed.remoteToken, {
+        onStatus: (s) => {
+          if (s === "open") setMessage("Realtime متصل");
+          if (s === "error") setMessage("Realtime قطع — HTTP فعال");
+        },
+        onScreenState: (screen) => {
+          syncRemoteUrl(screen);
+          setScreenLabel(screenTitle(screen));
+        },
+      });
+      transportRef.current = transport;
+      void transport.connect().catch(() => undefined);
+
+      // Instantly wake the TV — WS + HTTP hello.
+      transport.sendLegacy("remote.media", { action: "ping" });
     } catch (error) {
       setStatus("error");
       setMessage(error instanceof Error ? error.message : "خطای اتصال");
@@ -239,7 +276,20 @@ export default function RemotePage() {
     payload: Record<string, unknown>,
   ) => {
     if (!sessionId || !remoteToken) return;
-    // Fire-and-forget: waiting on each D-pad press made TV navigation feel laggy.
+    if (type === "remote.navigate" && payload.destination) {
+      const screen = String(payload.destination);
+      syncRemoteUrl(screen);
+      setScreenLabel(screenTitle(screen));
+    }
+    if (type === "remote.key" && String(payload.key).toUpperCase() === "HOME") {
+      syncRemoteUrl("home");
+      setScreenLabel(screenTitle("home"));
+    }
+    const transport = transportRef.current;
+    if (transport) {
+      transport.sendLegacy(type, payload);
+      return;
+    }
     void sendRemoteCommand(
       sessionId,
       remoteToken,
@@ -250,11 +300,20 @@ export default function RemotePage() {
   };
 
   const disconnect = () => {
+    transportRef.current?.disconnect();
+    transportRef.current = null;
     setSessionId(null);
     setRemoteToken(null);
     setStatus("disconnected");
     setMessage("ریموت قطع شد");
   };
+
+  useEffect(() => {
+    return () => {
+      transportRef.current?.disconnect();
+      transportRef.current = null;
+    };
+  }, []);
 
   const setDigitAt = (index: number, raw: string) => {
     const char = onlyDigits(raw).slice(-1);
@@ -420,7 +479,7 @@ export default function RemotePage() {
               >
                 ✕
               </button>
-              <div className="text-lg font-bold">خانه</div>
+              <div className="text-lg font-bold">{screenLabel}</div>
               <button
                 type="button"
                 className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10"
@@ -532,7 +591,13 @@ export default function RemotePage() {
               />
             </div>
 
-            <div className="mb-4 grid grid-cols-2 gap-2">
+            <div className="mb-4 grid grid-cols-3 gap-2">
+              <Shortcut
+                label="فیلم‌ها"
+                onClick={() =>
+                  void dispatch("remote.navigate", { destination: "movies" })
+                }
+              />
               <Shortcut
                 label="سریال‌ها"
                 onClick={() =>
@@ -540,9 +605,9 @@ export default function RemotePage() {
                 }
               />
               <Shortcut
-                label="فیلم‌ها"
+                label="کانال‌ها"
                 onClick={() =>
-                  void dispatch("remote.navigate", { destination: "movies" })
+                  void dispatch("remote.navigate", { destination: "channels" })
                 }
               />
             </div>
