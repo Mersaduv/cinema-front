@@ -94,17 +94,24 @@ export class RemoteTransport {
     type: "remote.key" | "remote.navigate" | "remote.text" | "remote.media",
     payload: Record<string, unknown>,
   ): void {
-    const wire = toWireMessage(type, payload);
+    // Shared eventId so TV can dedupe if both WS + HTTP deliver the same press.
+    const legacy = createCommand(type, payload);
+    const wire = {
+      ...toWireMessage(type, payload),
+      eventId: legacy.eventId,
+      timestamp: legacy.timestamp,
+    };
+
     if (this.socket?.readyState === WebSocket.OPEN) {
-      // Single movie.af-style frame — TV normalizes to legacy handlers.
       this.socket.send(JSON.stringify(wire));
-      return;
+      // Also send legacy envelope on the same socket for older TV builds.
+      this.socket.send(JSON.stringify(legacy));
     }
-    void sendRemoteCommand(
-      this.sessionId,
-      this.remoteToken,
-      createCommand(type, payload),
-    ).catch(() => undefined);
+
+    // HTTP backup — covers phone WS join failure / wrong ws://127.0.0.1 URL.
+    void sendRemoteCommand(this.sessionId, this.remoteToken, legacy).catch(
+      () => undefined,
+    );
   }
 
   private async openSocket(url: string): Promise<void> {
