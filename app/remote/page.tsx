@@ -9,6 +9,7 @@ import {
   useState,
   type ClipboardEvent,
   type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
   claimRemoteSession,
@@ -497,7 +498,7 @@ export default function RemotePage() {
               {message ? <div className="mt-1 text-rose-300">{message}</div> : null}
             </div>
 
-            {/* dir=ltr keeps visual ◀/▶ mapped to real LEFT/RIGHT (RTL page was swapping them). */}
+            {/* movie.af: pointerdown + hold-repeat — not click (click waits for pointerup). */}
             <div
               className="mx-auto mb-6 grid w-[280px] grid-cols-3 grid-rows-3 gap-2"
               dir="ltr"
@@ -505,35 +506,39 @@ export default function RemotePage() {
               <div />
               <PadButton
                 label="▲"
-                onClick={() =>
-                  void dispatch("remote.key", { key: "UP", action: "down" })
+                repeatMs={120}
+                onPress={() =>
+                  dispatch("remote.key", { key: "UP", action: "down" })
                 }
               />
               <div />
               <PadButton
                 label="◀"
-                onClick={() =>
-                  void dispatch("remote.key", { key: "LEFT", action: "down" })
+                repeatMs={120}
+                onPress={() =>
+                  dispatch("remote.key", { key: "LEFT", action: "down" })
                 }
               />
               <PadButton
                 label="OK"
                 primary
-                onClick={() =>
-                  void dispatch("remote.key", { key: "OK", action: "down" })
+                onPress={() =>
+                  dispatch("remote.key", { key: "OK", action: "down" })
                 }
               />
               <PadButton
                 label="▶"
-                onClick={() =>
-                  void dispatch("remote.key", { key: "RIGHT", action: "down" })
+                repeatMs={120}
+                onPress={() =>
+                  dispatch("remote.key", { key: "RIGHT", action: "down" })
                 }
               />
               <div />
               <PadButton
                 label="▼"
-                onClick={() =>
-                  void dispatch("remote.key", { key: "DOWN", action: "down" })
+                repeatMs={120}
+                onPress={() =>
+                  dispatch("remote.key", { key: "DOWN", action: "down" })
                 }
               />
               <div />
@@ -542,27 +547,27 @@ export default function RemotePage() {
             <div className="mb-4 grid grid-cols-3 gap-3" dir="ltr">
               <PadButton
                 label="خانه"
-                onClick={() =>
-                  void dispatch("remote.key", { key: "HOME", action: "down" })
+                onPress={() =>
+                  dispatch("remote.key", { key: "HOME", action: "down" })
                 }
               />
               <PadButton
                 label="بازگشت"
-                onClick={() =>
-                  void dispatch("remote.key", { key: "BACK", action: "down" })
+                onPress={() =>
+                  dispatch("remote.key", { key: "BACK", action: "down" })
                 }
               />
               <PadButton
                 label="⏯"
-                onClick={() => void dispatch("remote.media", { action: "toggle" })}
+                onPress={() => dispatch("remote.media", { action: "toggle" })}
               />
             </div>
 
             <div className="mb-6 grid grid-cols-4 gap-2" dir="ltr">
               <PadButton
                 label="-10ث"
-                onClick={() =>
-                  void dispatch("remote.media", {
+                onPress={() =>
+                  dispatch("remote.media", {
                     action: "seek_backward",
                     seconds: 10,
                   })
@@ -570,8 +575,8 @@ export default function RemotePage() {
               />
               <PadButton
                 label="+10ث"
-                onClick={() =>
-                  void dispatch("remote.media", {
+                onPress={() =>
+                  dispatch("remote.media", {
                     action: "seek_forward",
                     seconds: 10,
                   })
@@ -579,14 +584,14 @@ export default function RemotePage() {
               />
               <PadButton
                 label="🔊-"
-                onClick={() =>
-                  void dispatch("remote.media", { action: "volume_down" })
+                onPress={() =>
+                  dispatch("remote.media", { action: "volume_down" })
                 }
               />
               <PadButton
                 label="🔊+"
-                onClick={() =>
-                  void dispatch("remote.media", { action: "volume_up" })
+                onPress={() =>
+                  dispatch("remote.media", { action: "volume_up" })
                 }
               />
             </div>
@@ -643,18 +648,60 @@ export default function RemotePage() {
 
 function PadButton({
   label,
-  onClick,
+  onPress,
   primary,
+  repeatMs,
 }: {
   label: string;
-  onClick: () => void;
+  onPress: () => void;
   primary?: boolean;
+  /** movie.af hold-repeat cadence (~120ms for D-pad). */
+  repeatMs?: number;
 }) {
+  const repeatRef = useRef<number | null>(null);
+
+  const clearRepeat = () => {
+    if (repeatRef.current !== null) {
+      window.clearInterval(repeatRef.current);
+      repeatRef.current = null;
+    }
+  };
+
+  const startPress = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    // Fire on pointerdown — do not wait for click/mouseup.
+    event.preventDefault();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // ignore
+    }
+    onPress();
+    clearRepeat();
+    if (repeatMs && repeatMs > 0) {
+      repeatRef.current = window.setInterval(() => onPress(), repeatMs);
+    }
+  };
+
+  const endPress = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    clearRepeat();
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   return (
     <button
       type="button"
-      onClick={onClick}
-      className={`flex h-16 items-center justify-center rounded-2xl text-lg font-bold ${
+      onPointerDown={startPress}
+      onPointerUp={endPress}
+      onPointerCancel={endPress}
+      onPointerLeave={endPress}
+      onContextMenu={(event) => event.preventDefault()}
+      className={`flex h-16 touch-manipulation items-center justify-center rounded-2xl text-lg font-bold select-none ${
         primary ? "bg-[#e11d48]" : "bg-[#1a1f29]"
       }`}
     >
@@ -673,8 +720,11 @@ function Shortcut({
   return (
     <button
       type="button"
-      onClick={onClick}
-      className="rounded-full bg-[#1a1f29] px-3 py-3 text-sm font-semibold"
+      onPointerDown={(event) => {
+        event.preventDefault();
+        onClick();
+      }}
+      className="touch-manipulation select-none rounded-full bg-[#1a1f29] px-3 py-3 text-sm font-semibold"
     >
       {label}
     </button>

@@ -14,8 +14,9 @@ type Handlers = {
 };
 
 /**
- * Phone-side transport: prefer persistent WebSocket (movie.af),
- * fall back to HTTP POST /commands when socket is down.
+ * Phone transport — movie.af pattern:
+ * - Prefer a single persistent WebSocket frame per key (no HTTP per press)
+ * - HTTP only when socket is down
  */
 export class RemoteTransport {
   private socket: WebSocket | null = null;
@@ -52,7 +53,9 @@ export class RemoteTransport {
         token: this.remoteToken,
       }),
       cache: "no-store",
-    });
+      // Latency-sensitive
+      priority: "high",
+    } as RequestInit);
     const json = (await response.json().catch(() => ({}))) as {
       success?: boolean;
       message?: string;
@@ -80,38 +83,34 @@ export class RemoteTransport {
     this.setStatus("closed");
   }
 
-  /** Send movie.af-style wire message (WS first, HTTP legacy fallback). */
+  /** Fire-and-forget wire send (movie.af dpad/select/…). */
   send(message: RemoteWireMessage): void {
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(message));
       return;
     }
-    // HTTP fallback — map wire → legacy command envelope when possible
     void this.httpFallback(message);
   }
 
+  /**
+   * Legacy helper used by the pad UI.
+   * When WS is open: ONE tiny wire frame only (no HTTP, no duplicate legacy).
+   * When WS is down: HTTP fallback.
+   */
   sendLegacy(
     type: "remote.key" | "remote.navigate" | "remote.text" | "remote.media",
     payload: Record<string, unknown>,
   ): void {
-    // Shared eventId so TV can dedupe if both WS + HTTP deliver the same press.
-    const legacy = createCommand(type, payload);
-    const wire = {
-      ...toWireMessage(type, payload),
-      eventId: legacy.eventId,
-      timestamp: legacy.timestamp,
-    };
-
+    const wire = toWireMessage(type, payload);
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(wire));
-      // Also send legacy envelope on the same socket for older TV builds.
-      this.socket.send(JSON.stringify(legacy));
+      return;
     }
-
-    // HTTP backup — covers phone WS join failure / wrong ws://127.0.0.1 URL.
-    void sendRemoteCommand(this.sessionId, this.remoteToken, legacy).catch(
-      () => undefined,
-    );
+    void sendRemoteCommand(
+      this.sessionId,
+      this.remoteToken,
+      createCommand(type, payload),
+    ).catch(() => undefined);
   }
 
   private async openSocket(url: string): Promise<void> {
@@ -152,7 +151,7 @@ export class RemoteTransport {
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
       void this.connect().catch(() => undefined);
-    }, 1500);
+    }, 1200);
   }
 
   private startPing(): void {
@@ -161,7 +160,7 @@ export class RemoteTransport {
       if (this.socket?.readyState === WebSocket.OPEN) {
         this.socket.send(JSON.stringify({ type: "ping" }));
       }
-    }, 20000);
+    }, 25000);
   }
 
   private setStatus(status: TransportStatus, detail?: string): void {
