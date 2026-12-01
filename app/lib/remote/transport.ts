@@ -36,6 +36,7 @@ export class RemoteTransport {
   private intentionalClose = false;
   private pingTimer: number | null = null;
   private peerKickTimer: number | null = null;
+  private peerRetryTimer: number | null = null;
 
   constructor(
     private sessionId: string,
@@ -97,6 +98,10 @@ export class RemoteTransport {
       window.clearTimeout(this.peerKickTimer);
       this.peerKickTimer = null;
     }
+    if (this.peerRetryTimer !== null) {
+      window.clearInterval(this.peerRetryTimer);
+      this.peerRetryTimer = null;
+    }
     this.peer?.disconnect();
     this.peer = null;
     this.socket?.close();
@@ -104,9 +109,9 @@ export class RemoteTransport {
     this.setStatus("closed");
   }
 
-  /** Raw wire send — peer first, then WS. */
-  sendRaw(raw: string): void {
-    if (this.peer?.send(raw)) return;
+  /** D-pad raw frame — unreliable peer input channel first, then WS. */
+  sendInputRaw(raw: string): void {
+    if (this.peer?.sendInput(raw)) return;
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(raw);
       return;
@@ -118,9 +123,34 @@ export class RemoteTransport {
     }
   }
 
+  /** Discrete command frame — reliable peer control channel first, then WS. */
+  sendControlRaw(raw: string): void {
+    if (this.peer?.sendControl(raw)) return;
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(raw);
+      return;
+    }
+    try {
+      void this.httpFallback(JSON.parse(raw) as RemoteWireMessage);
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Raw wire send — peer control first, then WS. */
+  sendRaw(raw: string): void {
+    this.sendControlRaw(raw);
+  }
+
   /** Fire-and-forget wire send (movie.af dpad/select/…). */
   send(message: RemoteWireMessage): void {
-    if (this.peer?.send(message as unknown as Record<string, unknown>)) return;
+    if (message.type === "dpad") {
+      this.sendInputRaw(wireDpad(message.dir));
+      return;
+    }
+    if (this.peer?.sendControl(message as unknown as Record<string, unknown>)) {
+      return;
+    }
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(message));
       return;
@@ -130,19 +160,18 @@ export class RemoteTransport {
 
   /**
    * Hot path for D-pad / OK / back / home — prebuilt strings, peer→WS→HTTP.
+   * D-pad uses unreliable input channel (no HOL blocking).
    */
   sendHot(
     kind: "up" | "down" | "left" | "right" | "ok" | "back" | "home",
   ): void {
+    if (kind === "up" || kind === "down" || kind === "left" || kind === "right") {
+      this.sendInputRaw(wireDpad(kind));
+      return;
+    }
     const raw =
-      kind === "ok"
-        ? WIRE_SELECT
-        : kind === "back"
-          ? WIRE_BACK
-          : kind === "home"
-            ? WIRE_HOME
-            : wireDpad(kind);
-    this.sendRaw(raw);
+      kind === "ok" ? WIRE_SELECT : kind === "back" ? WIRE_BACK : WIRE_HOME;
+    this.sendControlRaw(raw);
   }
 
   /**
@@ -184,15 +213,31 @@ export class RemoteTransport {
     return this.peer;
   }
 
-  private kickPeerOffer(): void {
+  private kickPeerOffer(forceRestart = false): void {
     if (this.intentionalClose) return;
     if (this.peerKickTimer !== null) window.clearTimeout(this.peerKickTimer);
-    // Slight defer so TV WS is already in the room.
+    // Immediate attempt — TV is usually already in the room when phone joins.
     this.peerKickTimer = window.setTimeout(() => {
       this.peerKickTimer = null;
       const peer = this.ensurePeer();
-      void peer.ensureStarted().catch(() => undefined);
-    }, 40);
+      const run = forceRestart || !peer.connected
+        ? forceRestart
+          ? peer.restart()
+          : peer.ensureStarted()
+        : Promise.resolve();
+      void run.catch(() => undefined);
+    }, 0);
+  }
+
+  private startPeerRetry(): void {
+    if (this.peerRetryTimer !== null) return;
+    // If WebRTC never comes up (VPN/NAT), keep WS; periodically retry peer for LAN win.
+    this.peerRetryTimer = window.setInterval(() => {
+      if (this.intentionalClose) return;
+      if (this.peer?.connected) return;
+      if (this.socket?.readyState !== WebSocket.OPEN) return;
+      this.kickPeerOffer(true);
+    }, 4000);
   }
 
   private async openSocket(url: string): Promise<void> {
@@ -207,6 +252,7 @@ export class RemoteTransport {
         this.setStatus("open");
         this.startPing();
         this.kickPeerOffer();
+        this.startPeerRetry();
         resolve();
       };
       ws.onerror = () => onFail("websocket error");

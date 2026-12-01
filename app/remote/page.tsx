@@ -28,7 +28,6 @@ type ConnState =
   | "error"
   | "disconnected";
 
-type PadMode = "dpad" | "touch";
 type Dir = "up" | "down" | "left" | "right";
 
 function readTicketFromHash(): string {
@@ -96,7 +95,6 @@ export default function RemotePage() {
   const [status, setStatus] = useState<ConnState>("idle");
   const [message, setMessage] = useState("");
   const [scanning, setScanning] = useState(false);
-  const [padMode, setPadMode] = useState<PadMode>("dpad");
   const [activeDir, setActiveDir] = useState<Dir | null>(null);
   const digitRefs = useRef<Array<HTMLInputElement | null>>([]);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -498,7 +496,7 @@ export default function RemotePage() {
               </RoundIconButton>
             </header>
 
-            <div className="mb-5 flex flex-col items-center gap-1">
+            <div className="mb-8 flex flex-col items-center gap-1">
               <span className="text-sm text-neutral-400">بازگشت به</span>
               <Link href="/" className="inline-flex items-center" aria-label="سینما">
                 <Image
@@ -512,49 +510,16 @@ export default function RemotePage() {
               </Link>
             </div>
 
-            {/* Mode toggle */}
-            <div className="mb-8 flex justify-center">
-              <div className="flex items-center gap-1 rounded-full bg-[#2a2a2a] p-1.5">
-                <ModeChip
-                  active={padMode === "dpad"}
-                  ariaLabel="حالت دکمه‌ها"
-                  onPress={() => setPadMode("dpad")}
-                >
-                  <DpadModeIcon />
-                </ModeChip>
-                <ModeChip
-                  active={padMode === "touch"}
-                  ariaLabel="حالت لمسی"
-                  onPress={() => setPadMode("touch")}
-                >
-                  <TouchModeIcon />
-                </ModeChip>
-              </div>
-            </div>
-
-            {/* D-pad / touch pad */}
             <div className="mb-8 flex flex-1 items-center justify-center">
-              {padMode === "dpad" ? (
-                <CircularDpad
-                  activeDir={activeDir}
-                  onDir={(dir) => {
-                    setActiveDir(dir);
-                    sendDir(dir);
-                  }}
-                  onDirEnd={() => setActiveDir(null)}
-                  onOk={sendOk}
-                />
-              ) : (
-                <TouchPad
-                  activeDir={activeDir}
-                  onDir={(dir) => {
-                    setActiveDir(dir);
-                    sendDir(dir);
-                  }}
-                  onDirEnd={() => setActiveDir(null)}
-                  onOk={sendOk}
-                />
-              )}
+              <CircularDpad
+                activeDir={activeDir}
+                onDir={(dir) => {
+                  setActiveDir(dir);
+                  sendDir(dir);
+                }}
+                onDirEnd={() => setActiveDir(null)}
+                onOk={sendOk}
+              />
             </div>
 
             {/* Home / Back / Play */}
@@ -677,125 +642,6 @@ function CircularDpad({
       >
         OK
       </PressButton>
-    </div>
-  );
-}
-
-function TouchPad({
-  activeDir,
-  onDir,
-  onDirEnd,
-  onOk,
-}: {
-  activeDir: Dir | null;
-  onDir: (dir: Dir) => void;
-  onDirEnd: () => void;
-  onOk: () => void;
-}) {
-  const state = useRef({
-    pointerId: null as number | null,
-    startX: 0,
-    startY: 0,
-    hasMoved: false,
-    direction: null as Dir | null,
-  });
-  const repeatRef = useRef<number | null>(null);
-
-  const clearRepeat = () => {
-    if (repeatRef.current !== null) {
-      window.clearInterval(repeatRef.current);
-      repeatRef.current = null;
-    }
-  };
-
-  const startRepeat = (dir: Dir) => {
-    clearRepeat();
-    onDir(dir);
-    repeatRef.current = window.setInterval(() => onDir(dir), 120);
-  };
-
-  const onDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    event.preventDefault();
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    } catch {
-      // ignore
-    }
-    state.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      hasMoved: false,
-      direction: null,
-    };
-  };
-
-  const onMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const s = state.current;
-    if (s.pointerId !== event.pointerId) return;
-    const dx = event.clientX - s.startX;
-    const dy = event.clientY - s.startY;
-    const ax = Math.abs(dx);
-    const ay = Math.abs(dy);
-    if (Math.max(ax, ay) < 14) return;
-    s.hasMoved = true;
-    const dir: Dir = ax > ay ? (dx > 0 ? "right" : "left") : dy > 0 ? "down" : "up";
-    if (s.direction !== dir || repeatRef.current === null) {
-      s.direction = dir;
-      startRepeat(dir);
-    }
-  };
-
-  const onUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const s = state.current;
-    if (s.pointerId !== event.pointerId) return;
-    const wasTap = !s.hasMoved;
-    clearRepeat();
-    try {
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      }
-    } catch {
-      // ignore
-    }
-    state.current = {
-      pointerId: null,
-      startX: 0,
-      startY: 0,
-      hasMoved: false,
-      direction: null,
-    };
-    onDirEnd();
-    if (wasTap) onOk();
-  };
-
-  return (
-    <div
-      className="relative h-[17.5rem] w-[17.5rem] touch-none select-none rounded-full bg-gradient-to-b from-[#2c2c2c] to-[#1f1f1f] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_28px_rgba(0,0,0,0.45)]"
-      dir="ltr"
-      onPointerDown={onDown}
-      onPointerMove={onMove}
-      onPointerUp={onUp}
-      onPointerCancel={onUp}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      <div className="pointer-events-none absolute inset-[1.35rem] rounded-full bg-gradient-to-b from-[#242424] to-[#171717]" />
-      <div
-        className={`pointer-events-none absolute left-1/2 top-1/2 z-10 flex h-[5.25rem] w-[5.25rem] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-gradient-to-b from-[#323232] to-[#1c1c1c] text-xl font-medium text-white shadow-[inset_0_2px_0.5px_rgba(255,255,255,0.16)] transition-transform duration-150 ${
-          activeDir === "up"
-            ? "-translate-y-[calc(50%+28px)]"
-            : activeDir === "down"
-              ? "-translate-y-[calc(50%-28px)]"
-              : activeDir === "left"
-                ? "-translate-x-[calc(50%+28px)] -translate-y-1/2"
-                : activeDir === "right"
-                  ? "-translate-x-[calc(50%-28px)] -translate-y-1/2"
-                  : ""
-        }`}
-      >
-        OK
-      </div>
     </div>
   );
 }
@@ -966,30 +812,6 @@ function ShortcutPill({
   );
 }
 
-function ModeChip({
-  children,
-  active,
-  onPress,
-  ariaLabel,
-}: {
-  children: ReactNode;
-  active: boolean;
-  onPress: () => void;
-  ariaLabel: string;
-}) {
-  return (
-    <PressButton
-      ariaLabel={ariaLabel}
-      onPress={onPress}
-      className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors ${
-        active ? "bg-[#3a3a3a] text-white" : "bg-transparent text-white/45"
-      }`}
-    >
-      {children}
-    </PressButton>
-  );
-}
-
 function chevClass(active: boolean): string {
   return `size-8 text-neutral-500 transition-all duration-150 ${
     active ? "size-10 text-neutral-50" : "group-hover:text-neutral-50"
@@ -1059,24 +881,6 @@ function PlayIcon() {
   return (
     <svg width="20" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
       <path d="M8 5.5v13l11-6.5L8 5.5Z" />
-    </svg>
-  );
-}
-
-function DpadModeIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path d="M12 3v6M12 15v6M3 12h6M15 12h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="12" cy="12" r="2.2" fill="currentColor" />
-    </svg>
-  );
-}
-
-function TouchModeIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <rect x="4" y="5" width="16" height="14" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M8 9h8M8 12h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   );
 }

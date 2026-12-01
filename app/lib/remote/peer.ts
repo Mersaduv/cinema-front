@@ -1,6 +1,7 @@
 /**
- * Phone-side WebRTC DataChannel (movie.af pattern).
- * Prefer this over the WS relay for command latency (~local LAN RTT).
+ * Phone-side WebRTC DataChannels (movie.af + gamepad research):
+ * - `input`: unordered + maxRetransmits:0  → D-pad (drop stale, no HOL blocking)
+ * - `control`: reliable ordered            → OK / back / home / navigate / media
  */
 
 type SignalPayload = {
@@ -14,36 +15,64 @@ type PeerCallbacks = {
   onMessage: (message: Record<string, unknown>) => void;
 };
 
-const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+const ICE_SERVERS: RTCIceServer[] = [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "stun:stun1.l.google.com:19302" },
+];
 
 export class RemotePeer {
   private peer: RTCPeerConnection | null = null;
-  private channel: RTCDataChannel | null = null;
+  private input: RTCDataChannel | null = null;
+  private control: RTCDataChannel | null = null;
   private iceQueue: RTCIceCandidateInit[] = [];
   private intentionallyClosing = false;
   private generation = 0;
   private starting: Promise<void> | null = null;
+  private failTimer: number | null = null;
 
   constructor(private readonly callbacks: PeerCallbacks) {}
 
   get connected(): boolean {
-    return this.channel?.readyState === "open";
+    return (
+      this.input?.readyState === "open" || this.control?.readyState === "open"
+    );
   }
 
-  /** Fire-and-forget; returns true if DataChannel carried the frame. */
-  send(message: Record<string, unknown> | string): boolean {
-    if (this.channel?.readyState !== "open") return false;
+  /** Prefer unreliable input channel for D-pad frames. */
+  sendInput(raw: string): boolean {
+    if (this.input?.readyState === "open") {
+      try {
+        this.input.send(raw);
+        return true;
+      } catch {
+        // fall through
+      }
+    }
+    return this.sendControl(raw);
+  }
+
+  /** Reliable channel for discrete commands. */
+  sendControl(message: Record<string, unknown> | string): boolean {
+    const ch =
+      this.control?.readyState === "open"
+        ? this.control
+        : this.input?.readyState === "open"
+          ? this.input
+          : null;
+    if (!ch) return false;
     try {
-      this.channel.send(
-        typeof message === "string" ? message : JSON.stringify(message),
-      );
+      ch.send(typeof message === "string" ? message : JSON.stringify(message));
       return true;
     } catch {
       return false;
     }
   }
 
-  /** Phone is the offerer (creates the data channel), same as movie.af. */
+  /** Generic send — control path (safe default). */
+  send(message: Record<string, unknown> | string): boolean {
+    return this.sendControl(message);
+  }
+
   async ensureStarted(): Promise<void> {
     if (this.peer) return;
     if (this.starting) {
@@ -58,6 +87,12 @@ export class RemotePeer {
     }
   }
 
+  /** Force a fresh offer (TV rejoined / previous peer died). */
+  async restart(): Promise<void> {
+    this.disconnect(false);
+    await this.ensureStarted();
+  }
+
   async handleSignal(payload: SignalPayload): Promise<void> {
     const gen = this.generation;
     try {
@@ -67,6 +102,10 @@ export class RemotePeer {
       if (!pc) return;
 
       if (payload.description?.type === "answer") {
+        if (pc.signalingState === "stable" && pc.currentRemoteDescription) {
+          // Already answered — ignore duplicate.
+          return;
+        }
         await pc.setRemoteDescription(payload.description);
         if (this.peer !== pc) return;
         for (const candidate of this.iceQueue) {
@@ -84,21 +123,32 @@ export class RemotePeer {
         await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
       }
     } catch {
-      if (gen === this.generation) this.handleFailure();
+      if (gen === this.generation) this.scheduleFailure();
     }
   }
 
-  disconnect(): void {
+  disconnect(notify = true): void {
     this.generation += 1;
     this.intentionallyClosing = true;
+    if (this.failTimer !== null) {
+      window.clearTimeout(this.failTimer);
+      this.failTimer = null;
+    }
     const pc = this.peer;
-    const ch = this.channel;
+    const input = this.input;
+    const control = this.control;
     this.peer = null;
-    this.channel = null;
+    this.input = null;
+    this.control = null;
     this.iceQueue = [];
     this.starting = null;
     try {
-      ch?.close();
+      input?.close();
+    } catch {
+      // ignore
+    }
+    try {
+      control?.close();
     } catch {
       // ignore
     }
@@ -107,27 +157,44 @@ export class RemotePeer {
     } catch {
       // ignore
     }
-    this.callbacks.onConnectedChange(false);
+    if (notify) this.callbacks.onConnectedChange(false);
     this.intentionallyClosing = false;
   }
 
   private async createOffer(): Promise<void> {
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({
+      iceServers: ICE_SERVERS,
+      bundlePolicy: "max-bundle",
+      rtcpMuxPolicy: "require",
+      iceCandidatePoolSize: 4,
+    });
     this.peer = pc;
 
     pc.onicecandidate = (event) => {
       if (this.peer !== pc || !event.candidate) return;
+      // Prefer host/srflx — still trickle all for NAT/VPN.
       this.callbacks.sendSignal({ candidate: event.candidate.toJSON() });
     };
     pc.onconnectionstatechange = () => {
       if (this.peer !== pc) return;
-      if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
-        this.handleFailure();
-      }
+      if (pc.connectionState === "failed") this.scheduleFailure();
+      // Ignore transient "disconnected" — ICE restart may recover.
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (this.peer !== pc) return;
+      if (pc.iceConnectionState === "failed") this.scheduleFailure();
     };
 
-    const channel = pc.createDataChannel("remote", { ordered: true });
-    this.attachChannel(channel);
+    // Unreliable D-pad channel — no retransmit, no head-of-line blocking.
+    const input = pc.createDataChannel("input", {
+      ordered: false,
+      maxRetransmits: 0,
+    });
+    this.attachChannel(input, "input");
+
+    // Reliable control channel for OK / navigate / media.
+    const control = pc.createDataChannel("control", { ordered: true });
+    this.attachChannel(control, "control");
 
     const offer = await pc.createOffer();
     if (this.peer !== pc) return;
@@ -136,14 +203,21 @@ export class RemotePeer {
     this.callbacks.sendSignal({ description: offer });
   }
 
-  private attachChannel(channel: RTCDataChannel): void {
-    this.channel = channel;
+  private attachChannel(
+    channel: RTCDataChannel,
+    kind: "input" | "control",
+  ): void {
+    if (kind === "input") this.input = channel;
+    else this.control = channel;
     channel.binaryType = "arraybuffer";
     channel.onopen = () => {
-      if (this.channel === channel) this.callbacks.onConnectedChange(true);
+      if (this.input === channel || this.control === channel) {
+        this.callbacks.onConnectedChange(true);
+      }
     };
     channel.onmessage = (event) => {
-      if (this.channel !== channel || event.data == null) return;
+      if (event.data == null) return;
+      if (this.input !== channel && this.control !== channel) return;
       try {
         const raw =
           typeof event.data === "string"
@@ -155,16 +229,24 @@ export class RemotePeer {
       }
     };
     channel.onclose = () => {
-      if (this.channel === channel) {
-        this.channel = null;
+      if (kind === "input" && this.input === channel) this.input = null;
+      if (kind === "control" && this.control === channel) this.control = null;
+      if (!this.connected) {
         this.callbacks.onConnectedChange(false);
-        if (!this.intentionallyClosing) this.handleFailure();
+        if (!this.intentionallyClosing) this.scheduleFailure();
       }
     };
   }
 
-  private handleFailure(): void {
+  private scheduleFailure(): void {
     if (this.intentionallyClosing) return;
-    this.disconnect();
+    // Debounce — brief ICE blips shouldn't nuke the peer.
+    if (this.failTimer !== null) return;
+    this.failTimer = window.setTimeout(() => {
+      this.failTimer = null;
+      if (this.intentionallyClosing) return;
+      if (this.connected) return;
+      this.disconnect(true);
+    }, 1500);
   }
 }
