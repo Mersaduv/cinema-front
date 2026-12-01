@@ -1,7 +1,9 @@
 /**
- * Phone-side WebRTC DataChannels (movie.af + gamepad research):
+ * Phone-side WebRTC DataChannels — optional LAN upgrade over the WS primary path.
  * - `input`: unordered + maxRetransmits:0  → D-pad (drop stale, no HOL blocking)
  * - `control`: reliable ordered            → OK / back / home / navigate / media
+ *
+ * movie.af proves WS alone is enough for ~20ms; peer must never flood the relay.
  */
 
 type SignalPayload = {
@@ -15,9 +17,9 @@ type PeerCallbacks = {
   onMessage: (message: Record<string, unknown>) => void;
 };
 
+// Single STUN like movie.af — fewer candidates on the command WS.
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
-  { urls: "stun:stun1.l.google.com:19302" },
 ];
 
 export class RemotePeer {
@@ -166,33 +168,33 @@ export class RemotePeer {
       iceServers: ICE_SERVERS,
       bundlePolicy: "max-bundle",
       rtcpMuxPolicy: "require",
-      iceCandidatePoolSize: 4,
+      // No pre-gather — fewer early candidates on the shared command WS.
+      iceCandidatePoolSize: 0,
     });
     this.peer = pc;
 
     pc.onicecandidate = (event) => {
       if (this.peer !== pc || !event.candidate) return;
-      // Prefer host/srflx — still trickle all for NAT/VPN.
-      this.callbacks.sendSignal({ candidate: event.candidate.toJSON() });
+      const cand = event.candidate;
+      // Skip relay noise; host/srflx are enough for LAN/typical NAT.
+      if (cand.type === "relay") return;
+      this.callbacks.sendSignal({ candidate: cand.toJSON() });
     };
     pc.onconnectionstatechange = () => {
       if (this.peer !== pc) return;
       if (pc.connectionState === "failed") this.scheduleFailure();
-      // Ignore transient "disconnected" — ICE restart may recover.
     };
     pc.oniceconnectionstatechange = () => {
       if (this.peer !== pc) return;
       if (pc.iceConnectionState === "failed") this.scheduleFailure();
     };
 
-    // Unreliable D-pad channel — no retransmit, no head-of-line blocking.
     const input = pc.createDataChannel("input", {
       ordered: false,
       maxRetransmits: 0,
     });
     this.attachChannel(input, "input");
 
-    // Reliable control channel for OK / navigate / media.
     const control = pc.createDataChannel("control", { ordered: true });
     this.attachChannel(control, "control");
 
@@ -240,12 +242,12 @@ export class RemotePeer {
 
   private scheduleFailure(): void {
     if (this.intentionallyClosing) return;
-    // Debounce — brief ICE blips shouldn't nuke the peer.
     if (this.failTimer !== null) return;
     this.failTimer = window.setTimeout(() => {
       this.failTimer = null;
       if (this.intentionallyClosing) return;
       if (this.connected) return;
+      // Quiet teardown — WS remains the primary path; do not thrash.
       this.disconnect(true);
     }, 1500);
   }

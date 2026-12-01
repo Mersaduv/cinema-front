@@ -15,8 +15,7 @@ import {
 } from "react";
 import {
   claimRemoteSession,
-  createCommand,
-  sendRemoteCommand,
+  leaveRemoteSession,
 } from "../lib/remote/api";
 import { screenFromRemotePath } from "../lib/remote/protocol";
 import { RemoteTransport, syncRemoteUrl } from "../lib/remote/transport";
@@ -24,6 +23,7 @@ import { RemoteTransport, syncRemoteUrl } from "../lib/remote/transport";
 type ConnState =
   | "idle"
   | "claiming"
+  | "connecting"
   | "connected"
   | "error"
   | "disconnected";
@@ -131,8 +131,9 @@ export default function RemotePage() {
         const claimed = await claimRemoteSession(input);
         setSessionId(claimed.sessionId);
         setRemoteToken(claimed.remoteToken);
-        setStatus("connected");
-        setMessage("");
+        // movie.af: UI becomes controllable only after realtime (WS) is up — never HTTP.
+        setStatus("connecting");
+        setMessage("در حال اتصال آنی…");
         const initialScreen =
           typeof window !== "undefined"
             ? screenFromRemotePath(window.location.pathname)
@@ -151,12 +152,23 @@ export default function RemotePage() {
               syncRemoteUrl(next);
               setScreenLabel(screenTitle(next));
             },
+            onStatus: (next) => {
+              if (next === "open") {
+                setStatus("connected");
+                setMessage("");
+              } else if (next === "closed" || next === "error") {
+                // Keep pad mounted; transport auto-reconnects WS.
+              }
+            },
           },
         );
         transportRef.current = transport;
-        void transport.connect().catch(() => undefined);
-        transport.sendLegacy("remote.media", { action: "ping" });
+        await transport.connect();
+        setStatus("connected");
+        setMessage("");
       } catch (error) {
+        transportRef.current?.disconnect();
+        transportRef.current = null;
         setStatus("error");
         setMessage(error instanceof Error ? error.message : "خطای اتصال");
       } finally {
@@ -280,18 +292,8 @@ export default function RemotePage() {
       syncRemoteUrl("home");
       setScreenLabel(screenTitle("home"));
     }
-    const transport = transportRef.current;
-    if (transport) {
-      transport.sendLegacy(type, payload);
-      return;
-    }
-    void sendRemoteCommand(
-      sessionId,
-      remoteToken,
-      createCommand(type, payload),
-    ).catch((error) => {
-      setMessage(error instanceof Error ? error.message : "ارسال ناموفق");
-    });
+    // Realtime only — never fall back to HTTP command API (movie.af model).
+    transportRef.current?.sendLegacy(type, payload);
   };
 
   const sendDir = useCallback((dir: Dir) => {
@@ -302,17 +304,48 @@ export default function RemotePage() {
     transportRef.current?.sendHot("ok");
   }, []);
 
-  const disconnect = () => {
-    transportRef.current?.disconnect();
+  const disconnect = useCallback((reason = "phone_disconnect") => {
+    const transport = transportRef.current;
+    const sid = sessionId;
+    const token = remoteToken;
     transportRef.current = null;
+    if (transport) {
+      transport.leave(reason);
+    } else if (sid && token) {
+      // Transport already gone — still tell API so TV remints.
+      leaveRemoteSession(sid, token, reason);
+    }
     setSessionId(null);
     setRemoteToken(null);
     setStatus("disconnected");
     setMessage("ریموت قطع شد");
-  };
+    setCode("");
+  }, [remoteToken, sessionId]);
+
+  // Tab close / navigate away → cleanup session so TV shows a fresh code.
+  useEffect(() => {
+    if (!connected) return;
+    const onPageHide = (event: PageTransitionEvent) => {
+      // bfcache restore — keep session.
+      if (event.persisted) return;
+      transportRef.current?.leave("page_hide");
+      transportRef.current = null;
+    };
+    const onBeforeUnload = () => {
+      transportRef.current?.leave("before_unload");
+    };
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [connected]);
 
   useEffect(() => {
     return () => {
+      // Do NOT leave() here — React Strict Mode remounts would kill the session.
+      // pagehide / beforeunload / explicit disconnect handle real exits.
       transportRef.current?.disconnect();
       transportRef.current = null;
     };
@@ -455,11 +488,17 @@ export default function RemotePage() {
 
             <button
               type="button"
-              disabled={onlyDigits(code).length !== 6 || status === "claiming"}
+              disabled={
+                onlyDigits(code).length !== 6 ||
+                status === "claiming" ||
+                status === "connecting"
+              }
               onClick={() => void claimManual()}
               className="w-full max-w-sm rounded-2xl bg-[#e11d48] px-4 py-4 text-base font-bold text-white transition hover:bg-[#be123c] disabled:cursor-not-allowed disabled:opacity-45"
             >
-              {status === "claiming" ? "در حال اتصال…" : "اتصال"}
+              {status === "claiming" || status === "connecting"
+                ? "در حال اتصال…"
+                : "اتصال"}
             </button>
 
             {message ? (

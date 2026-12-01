@@ -86,6 +86,35 @@ export async function claimRemoteSession(input: {
   return json.data;
 }
 
+/**
+ * Best-effort phone leave — uses keepalive so tab-close still reaches the API.
+ */
+export function leaveRemoteSession(
+  sessionId: string,
+  remoteToken: string,
+  reason = "phone_leave",
+): void {
+  const API_BASE_URL = resolveRemoteApiBase();
+  const url = `${API_BASE_URL}/remote/sessions/${encodeURIComponent(sessionId)}/leave`;
+  const body = JSON.stringify({ reason });
+  try {
+    void fetch(url, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${remoteToken}`,
+        "X-Cinema-Remote-Token": remoteToken,
+      },
+      body,
+      cache: "no-store",
+      keepalive: true,
+    }).catch(() => undefined);
+  } catch {
+    // ignore
+  }
+}
+
 export async function sendRemoteCommand(
   sessionId: string,
   remoteToken: string,

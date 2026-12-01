@@ -1,4 +1,7 @@
-import { resolveRemoteApiBase, sendRemoteCommand, createCommand } from "./api";
+import {
+  resolveRemoteApiBase,
+  leaveRemoteSession,
+} from "./api";
 import { RemotePeer } from "./peer";
 import {
   remotePathForScreen,
@@ -23,10 +26,10 @@ type Handlers = {
 };
 
 /**
- * Phone transport — movie.af pattern:
- * 1) WebRTC DataChannel (LAN-instant) when open
- * 2) else persistent WebSocket relay frame
- * 3) HTTP only when both are down
+ * Phone transport — movie.af live model:
+ * 1) Persistent WebSocket relay is the primary instant path
+ * 2) WebRTC DataChannel is an optional LAN upgrade (never required)
+ * 3) Hot keys (dpad/ok/back/home) NEVER use HTTP — drop if realtime is down
  */
 export class RemoteTransport {
   private socket: WebSocket | null = null;
@@ -36,7 +39,8 @@ export class RemoteTransport {
   private intentionalClose = false;
   private pingTimer: number | null = null;
   private peerKickTimer: number | null = null;
-  private peerRetryTimer: number | null = null;
+  private peerUpgradeTimers: number[] = [];
+  private peerUpgradeDone = false;
 
   constructor(
     private sessionId: string,
@@ -50,6 +54,10 @@ export class RemoteTransport {
 
   get peerConnected(): boolean {
     return !!this.peer?.connected;
+  }
+
+  get relayOpen(): boolean {
+    return this.socket?.readyState === WebSocket.OPEN;
   }
 
   async connect(): Promise<void> {
@@ -84,6 +92,29 @@ export class RemoteTransport {
     await this.openSocket(json.data.phoneWsUrl);
   }
 
+  /**
+   * Graceful leave: notify TV over WS, call leave API, then tear down.
+   * Safe to call from pagehide/beforeunload (keepalive on HTTP).
+   */
+  leave(reason = "phone_leave"): void {
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      try {
+        this.socket.send(
+          JSON.stringify({
+            type: "status",
+            state: "leaving",
+            reason,
+            role: "phone",
+          }),
+        );
+      } catch {
+        // ignore
+      }
+    }
+    leaveRemoteSession(this.sessionId, this.remoteToken, reason);
+    this.disconnect();
+  }
+
   disconnect(): void {
     this.intentionalClose = true;
     if (this.reconnectTimer !== null) {
@@ -98,10 +129,8 @@ export class RemoteTransport {
       window.clearTimeout(this.peerKickTimer);
       this.peerKickTimer = null;
     }
-    if (this.peerRetryTimer !== null) {
-      window.clearInterval(this.peerRetryTimer);
-      this.peerRetryTimer = null;
-    }
+    for (const id of this.peerUpgradeTimers) window.clearTimeout(id);
+    this.peerUpgradeTimers = [];
     this.peer?.disconnect();
     this.peer = null;
     this.socket?.close();
@@ -109,31 +138,20 @@ export class RemoteTransport {
     this.setStatus("closed");
   }
 
-  /** D-pad raw frame — unreliable peer input channel first, then WS. */
+  /** D-pad raw frame — peer input if open, else WS. No HTTP. */
   sendInputRaw(raw: string): void {
     if (this.peer?.sendInput(raw)) return;
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(raw);
-      return;
     }
-    try {
-      void this.httpFallback(JSON.parse(raw) as RemoteWireMessage);
-    } catch {
-      // ignore
-    }
+    // Hot path must stay realtime-only (movie.af). Drop if both down.
   }
 
-  /** Discrete command frame — reliable peer control channel first, then WS. */
+  /** Discrete command frame — peer control if open, else WS. No HTTP. */
   sendControlRaw(raw: string): void {
     if (this.peer?.sendControl(raw)) return;
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(raw);
-      return;
-    }
-    try {
-      void this.httpFallback(JSON.parse(raw) as RemoteWireMessage);
-    } catch {
-      // ignore
     }
   }
 
@@ -153,14 +171,11 @@ export class RemoteTransport {
     }
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(message));
-      return;
     }
-    void this.httpFallback(message);
   }
 
   /**
-   * Hot path for D-pad / OK / back / home — prebuilt strings, peer→WS→HTTP.
-   * D-pad uses unreliable input channel (no HOL blocking).
+   * Hot path for D-pad / OK / back / home — prebuilt strings, peer→WS only.
    */
   sendHot(
     kind: "up" | "down" | "left" | "right" | "ok" | "back" | "home",
@@ -206,38 +221,65 @@ export class RemoteTransport {
       },
       onConnectedChange: (connected) => {
         this.handlers.onPeerChange?.(connected);
-        if (connected) this.setStatus("open", "peer");
+        if (connected) {
+          this.peerUpgradeDone = true;
+          this.clearPeerUpgradeTimers();
+          this.setStatus("open", "peer");
+        }
       },
       onMessage: (msg) => this.handleInbound(msg as RemoteWireMessage),
     });
     return this.peer;
   }
 
+  private clearPeerUpgradeTimers(): void {
+    for (const id of this.peerUpgradeTimers) window.clearTimeout(id);
+    this.peerUpgradeTimers = [];
+  }
+
+  /** One soft offer attempt — never storms the command WS with ICE. */
   private kickPeerOffer(forceRestart = false): void {
-    if (this.intentionalClose) return;
+    if (this.intentionalClose || this.peerUpgradeDone) return;
+    if (this.peer?.connected) {
+      this.peerUpgradeDone = true;
+      return;
+    }
     if (this.peerKickTimer !== null) window.clearTimeout(this.peerKickTimer);
-    // Immediate attempt — TV is usually already in the room when phone joins.
     this.peerKickTimer = window.setTimeout(() => {
       this.peerKickTimer = null;
+      if (this.intentionalClose || this.peerUpgradeDone) return;
+      if (this.socket?.readyState !== WebSocket.OPEN) return;
       const peer = this.ensurePeer();
-      const run = forceRestart || !peer.connected
-        ? forceRestart
-          ? peer.restart()
-          : peer.ensureStarted()
-        : Promise.resolve();
+      const run = forceRestart
+        ? peer.restart()
+        : peer.connected
+          ? Promise.resolve()
+          : peer.ensureStarted();
       void run.catch(() => undefined);
     }, 0);
   }
 
-  private startPeerRetry(): void {
-    if (this.peerRetryTimer !== null) return;
-    // If WebRTC never comes up (VPN/NAT), keep WS; periodically retry peer for LAN win.
-    this.peerRetryTimer = window.setInterval(() => {
-      if (this.intentionalClose) return;
-      if (this.peer?.connected) return;
-      if (this.socket?.readyState !== WebSocket.OPEN) return;
-      this.kickPeerOffer(true);
-    }, 4000);
+  /**
+   * Optional LAN upgrade schedule (movie.af: WS alone is enough).
+   * At most a few soft tries, then stop — no 4s force-restart loop.
+   */
+  private schedulePeerUpgrade(): void {
+    this.clearPeerUpgradeTimers();
+    if (this.peerUpgradeDone) return;
+    // Immediate + two delayed soft retries, then give up (WS stays primary).
+    const delays = [80, 8000, 20000];
+    for (let i = 0; i < delays.length; i += 1) {
+      const force = i > 0;
+      const id = window.setTimeout(() => {
+        if (this.intentionalClose || this.peerUpgradeDone) return;
+        if (this.peer?.connected) {
+          this.peerUpgradeDone = true;
+          return;
+        }
+        this.kickPeerOffer(force);
+      }, delays[i]);
+      this.peerUpgradeTimers.push(id);
+    }
   }
 
   private async openSocket(url: string): Promise<void> {
@@ -251,14 +293,14 @@ export class RemoteTransport {
       ws.onopen = () => {
         this.setStatus("open");
         this.startPing();
-        this.kickPeerOffer();
-        this.startPeerRetry();
+        this.schedulePeerUpgrade();
         resolve();
       };
       ws.onerror = () => onFail("websocket error");
       ws.onclose = () => {
         this.setStatus("closed");
         this.socket = null;
+        // Peer may still work briefly; keep it. Soft-retry WS.
         if (!this.intentionalClose) this.scheduleReconnect();
       };
       ws.onmessage = (event) => {
@@ -271,13 +313,19 @@ export class RemoteTransport {
           };
           if (msg.type === "signal" && msg.payload && typeof msg.payload === "object") {
             void this.ensurePeer()
-              .handleSignal(msg.payload as { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit })
+              .handleSignal(
+                msg.payload as {
+                  description?: RTCSessionDescriptionInit;
+                  candidate?: RTCIceCandidateInit;
+                },
+              )
               .catch(() => undefined);
             return;
           }
           if (msg.type === "status") {
             if (msg.state === "peer_joined" && msg.role === "tv") {
-              this.kickPeerOffer();
+              // TV is in the room — one soft upgrade kick is enough.
+              this.kickPeerOffer(false);
             }
             return;
           }
@@ -298,21 +346,23 @@ export class RemoteTransport {
 
   private scheduleReconnect(): void {
     if (this.reconnectTimer !== null) return;
+    // Fast WS recovery — movie.af stays snappy by keeping relay up.
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
       void this.connect().catch(() => undefined);
-    }, 800);
+    }, 350);
   }
 
   private startPing(): void {
     if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
     this.pingTimer = window.setInterval(() => {
-      if (this.peer?.connected) {
-        this.peer.send(WIRE_PING);
-        return;
-      }
+      // Prefer WS ping so peer channel stays free of keepalive traffic.
       if (this.socket?.readyState === WebSocket.OPEN) {
         this.socket.send(WIRE_PING);
+        return;
+      }
+      if (this.peer?.connected) {
+        this.peer.send(WIRE_PING);
       }
     }, 25000);
   }
@@ -320,66 +370,6 @@ export class RemoteTransport {
   private setStatus(status: TransportStatus, detail?: string): void {
     this.status = status;
     this.handlers.onStatus?.(status, detail);
-  }
-
-  private async httpFallback(message: RemoteWireMessage): Promise<void> {
-    if (message.type === "dpad") {
-      const map = { up: "UP", down: "DOWN", left: "LEFT", right: "RIGHT" } as const;
-      await sendRemoteCommand(
-        this.sessionId,
-        this.remoteToken,
-        createCommand("remote.key", { key: map[message.dir], action: "down" }),
-      );
-      return;
-    }
-    if (message.type === "select") {
-      await sendRemoteCommand(
-        this.sessionId,
-        this.remoteToken,
-        createCommand("remote.key", { key: "OK", action: "down" }),
-      );
-      return;
-    }
-    if (message.type === "back") {
-      await sendRemoteCommand(
-        this.sessionId,
-        this.remoteToken,
-        createCommand("remote.key", { key: "BACK", action: "down" }),
-      );
-      return;
-    }
-    if (message.type === "home") {
-      await sendRemoteCommand(
-        this.sessionId,
-        this.remoteToken,
-        createCommand("remote.key", { key: "HOME", action: "down" }),
-      );
-      return;
-    }
-    if (message.type === "navigation") {
-      await sendRemoteCommand(
-        this.sessionId,
-        this.remoteToken,
-        createCommand("remote.navigate", { destination: message.screen }),
-      );
-      return;
-    }
-    if (message.type === "playback") {
-      const { type: _t, action, ...rest } = message;
-      await sendRemoteCommand(
-        this.sessionId,
-        this.remoteToken,
-        createCommand("remote.media", { action, ...rest }),
-      );
-      return;
-    }
-    if (message.type === "text") {
-      await sendRemoteCommand(
-        this.sessionId,
-        this.remoteToken,
-        createCommand("remote.text", { value: message.value }),
-      );
-    }
   }
 }
 
