@@ -29,10 +29,14 @@ type Handlers = {
  * Phone transport — movie.af live model:
  * 1) Persistent WebSocket relay is the primary instant path
  * 2) WebRTC DataChannel is an optional LAN upgrade (never required)
- * 3) Hot keys (dpad/ok/back/home) NEVER use HTTP — drop if realtime is down
+ * 3) Hot keys NEVER use HTTP
+ *
+ * Critical: every socket has a generation id so a stale onclose cannot
+ * null the active socket or spawn a join/ws reconnect storm.
  */
 export class RemoteTransport {
   private socket: WebSocket | null = null;
+  private socketGen = 0;
   private peer: RemotePeer | null = null;
   private status: TransportStatus = "idle";
   private reconnectTimer: number | null = null;
@@ -41,6 +45,8 @@ export class RemoteTransport {
   private peerKickTimer: number | null = null;
   private peerUpgradeTimers: number[] = [];
   private peerUpgradeDone = false;
+  private reconnectAttempt = 0;
+  private connectInflight: Promise<void> | null = null;
 
   constructor(
     private sessionId: string,
@@ -61,8 +67,20 @@ export class RemoteTransport {
   }
 
   async connect(): Promise<void> {
+    if (this.connectInflight) return this.connectInflight;
     this.intentionalClose = false;
     this.setStatus("connecting");
+
+    this.connectInflight = this.connectOnce().finally(() => {
+      this.connectInflight = null;
+    });
+    return this.connectInflight;
+  }
+
+  private async connectOnce(): Promise<void> {
+    // Drop any prior socket WITHOUT letting its onclose schedule another reconnect.
+    this.detachSocket(false);
+
     const api = resolveRemoteApiBase();
     const response = await fetch(`${api}/remote/join`, {
       method: "POST",
@@ -90,13 +108,14 @@ export class RemoteTransport {
       throw new Error(json.message || "اتصال realtime ناموفق بود");
     }
     await this.openSocket(json.data.phoneWsUrl);
+    this.reconnectAttempt = 0;
   }
 
   /**
-   * Graceful leave: notify TV over WS, call leave API, then tear down.
-   * Safe to call from pagehide/beforeunload (keepalive on HTTP).
+   * Graceful leave: WS remote_left first (instant TV), then HTTP/beacon, then tear down.
    */
   leave(reason = "phone_leave"): void {
+    // 1) Instant path — relay upgrades this to remote_left for the TV.
     if (this.socket?.readyState === WebSocket.OPEN) {
       try {
         this.socket.send(
@@ -111,30 +130,24 @@ export class RemoteTransport {
         // ignore
       }
     }
+    // 2) API end + kick (covers cases where WS already dropped).
     leaveRemoteSession(this.sessionId, this.remoteToken, reason);
+    // 3) Local teardown last so the leaving frame can flush.
     this.disconnect();
   }
 
   disconnect(): void {
     this.intentionalClose = true;
-    if (this.reconnectTimer !== null) {
-      window.clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-    if (this.pingTimer !== null) {
-      window.clearInterval(this.pingTimer);
-      this.pingTimer = null;
-    }
+    this.clearReconnectTimer();
+    this.stopPing();
+    this.clearPeerUpgradeTimers();
     if (this.peerKickTimer !== null) {
       window.clearTimeout(this.peerKickTimer);
       this.peerKickTimer = null;
     }
-    for (const id of this.peerUpgradeTimers) window.clearTimeout(id);
-    this.peerUpgradeTimers = [];
     this.peer?.disconnect();
     this.peer = null;
-    this.socket?.close();
-    this.socket = null;
+    this.detachSocket(false);
     this.setStatus("closed");
   }
 
@@ -144,10 +157,8 @@ export class RemoteTransport {
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(raw);
     }
-    // Hot path must stay realtime-only (movie.af). Drop if both down.
   }
 
-  /** Discrete command frame — peer control if open, else WS. No HTTP. */
   sendControlRaw(raw: string): void {
     if (this.peer?.sendControl(raw)) return;
     if (this.socket?.readyState === WebSocket.OPEN) {
@@ -155,12 +166,10 @@ export class RemoteTransport {
     }
   }
 
-  /** Raw wire send — peer control first, then WS. */
   sendRaw(raw: string): void {
     this.sendControlRaw(raw);
   }
 
-  /** Fire-and-forget wire send (movie.af dpad/select/…). */
   send(message: RemoteWireMessage): void {
     if (message.type === "dpad") {
       this.sendInputRaw(wireDpad(message.dir));
@@ -174,9 +183,6 @@ export class RemoteTransport {
     }
   }
 
-  /**
-   * Hot path for D-pad / OK / back / home — prebuilt strings, peer→WS only.
-   */
   sendHot(
     kind: "up" | "down" | "left" | "right" | "ok" | "back" | "home",
   ): void {
@@ -189,10 +195,6 @@ export class RemoteTransport {
     this.sendControlRaw(raw);
   }
 
-  /**
-   * Legacy helper used by the pad UI.
-   * When peer/WS is open: ONE tiny wire frame only (no HTTP, no duplicate).
-   */
   sendLegacy(
     type: "remote.key" | "remote.navigate" | "remote.text" | "remote.media",
     payload: Record<string, unknown>,
@@ -237,7 +239,47 @@ export class RemoteTransport {
     this.peerUpgradeTimers = [];
   }
 
-  /** One soft offer attempt — never storms the command WS with ICE. */
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private stopPing(): void {
+    if (this.pingTimer !== null) {
+      window.clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+  }
+
+  /** Detach current socket handlers so stale onclose cannot storm reconnect. */
+  private detachSocket(scheduleIfLiveClose: boolean): void {
+    const ws = this.socket;
+    const gen = this.socketGen;
+    this.socketGen += 1;
+    this.socket = null;
+    this.stopPing();
+    if (!ws) return;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    ws.onclose = null;
+    try {
+      if (
+        ws.readyState === WebSocket.OPEN ||
+        ws.readyState === WebSocket.CONNECTING
+      ) {
+        ws.close();
+      }
+    } catch {
+      // ignore
+    }
+    if (scheduleIfLiveClose && !this.intentionalClose && gen >= 0) {
+      // unused — kept for clarity; callers decide reconnect
+    }
+  }
+
   private kickPeerOffer(forceRestart = false): void {
     if (this.intentionalClose || this.peerUpgradeDone) return;
     if (this.peer?.connected) {
@@ -259,14 +301,9 @@ export class RemoteTransport {
     }, 0);
   }
 
-  /**
-   * Optional LAN upgrade schedule (movie.af: WS alone is enough).
-   * At most a few soft tries, then stop — no 4s force-restart loop.
-   */
   private schedulePeerUpgrade(): void {
     this.clearPeerUpgradeTimers();
     if (this.peerUpgradeDone) return;
-    // Immediate + two delayed soft retries, then give up (WS stays primary).
     const delays = [80, 8000, 20000];
     for (let i = 0; i < delays.length; i += 1) {
       const force = i > 0;
@@ -283,27 +320,48 @@ export class RemoteTransport {
   }
 
   private async openSocket(url: string): Promise<void> {
+    const gen = this.socketGen + 1;
+    this.socketGen = gen;
+
     await new Promise<void>((resolve, reject) => {
+      let settled = false;
       const ws = new WebSocket(url);
       this.socket = ws;
-      const onFail = (reason: string) => {
+
+      const fail = (reason: string) => {
+        if (settled || gen !== this.socketGen) return;
+        settled = true;
         this.setStatus("error", reason);
         reject(new Error(reason));
       };
+
       ws.onopen = () => {
+        if (gen !== this.socketGen) return;
+        settled = true;
         this.setStatus("open");
         this.startPing();
         this.schedulePeerUpgrade();
         resolve();
       };
-      ws.onerror = () => onFail("websocket error");
-      ws.onclose = () => {
-        this.setStatus("closed");
-        this.socket = null;
-        // Peer may still work briefly; keep it. Soft-retry WS.
-        if (!this.intentionalClose) this.scheduleReconnect();
+
+      ws.onerror = () => {
+        // onclose will follow; only fail the connect promise if never opened.
+        if (!settled) fail("websocket error");
       };
+
+      ws.onclose = (ev) => {
+        if (gen !== this.socketGen) return; // stale socket — ignore
+        this.socket = null;
+        this.stopPing();
+        this.setStatus("closed", `code=${ev.code}`);
+        if (!this.intentionalClose) {
+          this.scheduleReconnect();
+        }
+        if (!settled) fail(`websocket closed (${ev.code})`);
+      };
+
       ws.onmessage = (event) => {
+        if (gen !== this.socketGen) return;
         try {
           const msg = JSON.parse(String(event.data)) as RemoteWireMessage & {
             type?: string;
@@ -324,7 +382,6 @@ export class RemoteTransport {
           }
           if (msg.type === "status") {
             if (msg.state === "peer_joined" && msg.role === "tv") {
-              // TV is in the room — one soft upgrade kick is enough.
               this.kickPeerOffer(false);
             }
             return;
@@ -345,18 +402,31 @@ export class RemoteTransport {
   }
 
   private scheduleReconnect(): void {
-    if (this.reconnectTimer !== null) return;
-    // Fast WS recovery — movie.af stays snappy by keeping relay up.
+    if (this.intentionalClose || this.reconnectTimer !== null) return;
+    if (this.connectInflight) return;
+
+    this.reconnectAttempt += 1;
+    // Exponential backoff — prevents join/ws hammering when auth/proxy flaps.
+    const delay = Math.min(
+      8000,
+      400 * Math.pow(1.7, Math.min(this.reconnectAttempt, 8)),
+    );
+
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
-      void this.connect().catch(() => undefined);
-    }, 350);
+      if (this.intentionalClose) return;
+      void this.connect().catch(() => {
+        // connectOnce failure also schedules via onclose; if join fails, retry.
+        if (!this.intentionalClose && this.reconnectTimer === null) {
+          this.scheduleReconnect();
+        }
+      });
+    }, delay);
   }
 
   private startPing(): void {
-    if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
+    this.stopPing();
     this.pingTimer = window.setInterval(() => {
-      // Prefer WS ping so peer channel stays free of keepalive traffic.
       if (this.socket?.readyState === WebSocket.OPEN) {
         this.socket.send(WIRE_PING);
         return;

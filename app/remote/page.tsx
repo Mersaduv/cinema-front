@@ -17,6 +17,11 @@ import {
   claimRemoteSession,
   leaveRemoteSession,
 } from "../lib/remote/api";
+import {
+  clearPhoneRemoteSession,
+  readPhoneRemoteSession,
+  writePhoneRemoteSession,
+} from "../lib/remote/phone-session";
 import { screenFromRemotePath } from "../lib/remote/protocol";
 import { RemoteTransport, syncRemoteUrl } from "../lib/remote/transport";
 
@@ -102,6 +107,7 @@ export default function RemotePage() {
   const scanTimerRef = useRef<number | null>(null);
   const claimLockRef = useRef(false);
   const transportRef = useRef<RemoteTransport | null>(null);
+  const bootRef = useRef(false);
   const [screenLabel, setScreenLabel] = useState("خانه");
 
   const connected = status === "connected" && !!sessionId && !!remoteToken;
@@ -121,6 +127,24 @@ export default function RemotePage() {
     setScanning(false);
   }, []);
 
+  const attachTransport = useCallback((sid: string, token: string) => {
+    transportRef.current?.disconnect();
+    const transport = new RemoteTransport(sid, token, {
+      onScreenState: (next) => {
+        syncRemoteUrl(next);
+        setScreenLabel(screenTitle(next));
+      },
+      onStatus: (next) => {
+        if (next === "open") {
+          setStatus("connected");
+          setMessage("");
+        }
+      },
+    });
+    transportRef.current = transport;
+    return transport;
+  }, []);
+
   const claimWith = useCallback(
     async (input: { code?: string; ticket?: string }) => {
       if (claimLockRef.current) return;
@@ -131,57 +155,78 @@ export default function RemotePage() {
         const claimed = await claimRemoteSession(input);
         setSessionId(claimed.sessionId);
         setRemoteToken(claimed.remoteToken);
-        // movie.af: UI becomes controllable only after realtime (WS) is up — never HTTP.
+        writePhoneRemoteSession({
+          sessionId: claimed.sessionId,
+          remoteToken: claimed.remoteToken,
+        });
+        // movie.af: UI controllable only after realtime (WS) is up — never HTTP.
         setStatus("connecting");
         setMessage("در حال اتصال آنی…");
+        stopScanner();
+
+        transportRef.current?.disconnect();
+        const transport = attachTransport(
+          claimed.sessionId,
+          claimed.remoteToken,
+        );
+        await transport.connect();
         const initialScreen =
           typeof window !== "undefined"
             ? screenFromRemotePath(window.location.pathname)
             : "home";
         const screen = initialScreen === "remote" ? "home" : initialScreen;
+        // Soft URL update AFTER WS is up — avoids remount killing a half-open socket.
         syncRemoteUrl(screen);
         setScreenLabel(screenTitle(screen));
-        stopScanner();
-
-        transportRef.current?.disconnect();
-        const transport = new RemoteTransport(
-          claimed.sessionId,
-          claimed.remoteToken,
-          {
-            onScreenState: (next) => {
-              syncRemoteUrl(next);
-              setScreenLabel(screenTitle(next));
-            },
-            onStatus: (next) => {
-              if (next === "open") {
-                setStatus("connected");
-                setMessage("");
-              } else if (next === "closed" || next === "error") {
-                // Keep pad mounted; transport auto-reconnects WS.
-              }
-            },
-          },
-        );
-        transportRef.current = transport;
-        await transport.connect();
         setStatus("connected");
         setMessage("");
       } catch (error) {
         transportRef.current?.disconnect();
         transportRef.current = null;
+        clearPhoneRemoteSession();
         setStatus("error");
         setMessage(error instanceof Error ? error.message : "خطای اتصال");
       } finally {
         claimLockRef.current = false;
       }
     },
-    [stopScanner],
+    [attachTransport, stopScanner],
   );
 
   useEffect(() => {
+    if (bootRef.current) return;
+    bootRef.current = true;
+
     const ticket = readTicketFromHash();
     const queryCode = onlyDigits(readCodeFromQuery());
     if (queryCode) setCode(queryCode);
+
+    // Restore after Next remount (/remote → /remote/movies) without re-claiming.
+    const stored = readPhoneRemoteSession();
+    if (stored && !transportRef.current) {
+      setSessionId(stored.sessionId);
+      setRemoteToken(stored.remoteToken);
+      setStatus("connecting");
+      setMessage("در حال اتصال آنی…");
+      const transport = attachTransport(stored.sessionId, stored.remoteToken);
+      void transport.connect().then(
+        () => {
+          setStatus("connected");
+          setMessage("");
+          setScreenLabel(
+            screenTitle(screenFromRemotePath(window.location.pathname)),
+          );
+        },
+        (error: unknown) => {
+          clearPhoneRemoteSession();
+          setStatus("error");
+          setMessage(error instanceof Error ? error.message : "خطای اتصال");
+        },
+      );
+      return () => {
+        stopScanner();
+      };
+    }
 
     if (ticket) {
       void claimWith({ ticket });
@@ -194,7 +239,9 @@ export default function RemotePage() {
     return () => {
       stopScanner();
     };
-  }, [claimWith, stopScanner]);
+    // Intentionally once on mount — remounts re-run with fresh bootRef.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const claimManual = async () => {
     const next = onlyDigits(code);
@@ -309,6 +356,7 @@ export default function RemotePage() {
     const sid = sessionId;
     const token = remoteToken;
     transportRef.current = null;
+    clearPhoneRemoteSession();
     if (transport) {
       transport.leave(reason);
     } else if (sid && token) {
@@ -328,6 +376,7 @@ export default function RemotePage() {
     const onPageHide = (event: PageTransitionEvent) => {
       // bfcache restore — keep session.
       if (event.persisted) return;
+      clearPhoneRemoteSession();
       transportRef.current?.leave("page_hide");
       transportRef.current = null;
     };
@@ -342,14 +391,9 @@ export default function RemotePage() {
     };
   }, [connected]);
 
-  useEffect(() => {
-    return () => {
-      // Do NOT leave() here — React Strict Mode remounts would kill the session.
-      // pagehide / beforeunload / explicit disconnect handle real exits.
-      transportRef.current?.disconnect();
-      transportRef.current = null;
-    };
-  }, []);
+  // Do NOT disconnect on unmount — Next soft-nav /remote → /remote/movies remounts
+  // the page module and was killing the live WS (join/ws storm + dead buttons).
+  // Real exits use pagehide / beforeunload / explicit disconnect.
 
   const setDigitAt = (index: number, raw: string) => {
     const char = onlyDigits(raw).slice(-1);

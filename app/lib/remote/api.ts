@@ -87,7 +87,7 @@ export async function claimRemoteSession(input: {
 }
 
 /**
- * Best-effort phone leave — uses keepalive so tab-close still reaches the API.
+ * Best-effort phone leave — keepalive/beacon so tab-close still reaches the API.
  */
 export function leaveRemoteSession(
   sessionId: string,
@@ -97,6 +97,21 @@ export function leaveRemoteSession(
   const API_BASE_URL = resolveRemoteApiBase();
   const url = `${API_BASE_URL}/remote/sessions/${encodeURIComponent(sessionId)}/leave`;
   const body = JSON.stringify({ reason });
+  try {
+    // sendBeacon survives tab close more reliably than fetch on some mobile browsers.
+    if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      // Beacon cannot set Authorization — include token in JSON body.
+      const ok = navigator.sendBeacon(
+        url,
+        new Blob([JSON.stringify({ reason, remoteToken })], {
+          type: "application/json",
+        }),
+      );
+      if (ok) return;
+    }
+  } catch {
+    // fall through to fetch
+  }
   try {
     void fetch(url, {
       method: "POST",
