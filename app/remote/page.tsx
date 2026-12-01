@@ -392,7 +392,7 @@ export default function RemotePage() {
               type="button"
               disabled={onlyDigits(code).length !== 6 || status === "claiming"}
               onClick={() => void claimManual()}
-              className="w-full max-w-sm rounded-2xl bg-[#5a5a5a] px-4 py-4 text-base font-bold text-white transition hover:bg-[#6a6a6a] disabled:cursor-not-allowed disabled:bg-[#3a3a3a] disabled:opacity-50"
+              className="w-full max-w-sm rounded-2xl bg-[#e11d48] px-4 py-4 text-base font-bold text-white transition hover:bg-[#be123c] disabled:cursor-not-allowed disabled:opacity-45"
             >
               {status === "claiming" ? "در حال اتصال…" : "اتصال"}
             </button>
