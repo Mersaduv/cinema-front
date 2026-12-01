@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import {
   useCallback,
@@ -10,6 +11,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import {
   claimRemoteSession,
@@ -25,6 +27,9 @@ type ConnState =
   | "connected"
   | "error"
   | "disconnected";
+
+type PadMode = "dpad" | "touch";
+type Dir = "up" | "down" | "left" | "right";
 
 function readTicketFromHash(): string {
   if (typeof window === "undefined") return "";
@@ -64,14 +69,35 @@ function onlyDigits(value: string): string {
   return value.replace(/\D/g, "").slice(0, 6);
 }
 
+function screenTitle(screen: string): string {
+  const map: Record<string, string> = {
+    home: "خانه",
+    movies: "فیلم‌ها",
+    series: "سریال‌ها",
+    channels: "کانال‌ها",
+    live: "کانال‌ها",
+    search: "جستجو",
+    settings: "تنظیمات",
+    profile: "حساب",
+    collections: "کالکشن‌ها",
+    history: "پخش‌شده",
+    player: "پخش",
+    movie_details: "جزئیات",
+    series_details: "جزئیات",
+    category: "دسته‌ها",
+  };
+  return map[screen] || screen || "خانه";
+}
+
 export default function RemotePage() {
   const [code, setCode] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [remoteToken, setRemoteToken] = useState<string | null>(null);
   const [status, setStatus] = useState<ConnState>("idle");
   const [message, setMessage] = useState("");
-  const [searchText, setSearchText] = useState("");
   const [scanning, setScanning] = useState(false);
+  const [padMode, setPadMode] = useState<PadMode>("dpad");
+  const [activeDir, setActiveDir] = useState<Dir | null>(null);
   const digitRefs = useRef<Array<HTMLInputElement | null>>([]);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -82,22 +108,6 @@ export default function RemotePage() {
 
   const connected = status === "connected" && !!sessionId && !!remoteToken;
 
-  const screenTitle = (screen: string): string => {
-    const map: Record<string, string> = {
-      home: "خانه",
-      movies: "فیلم‌ها",
-      series: "سریال‌ها",
-      channels: "کانال‌ها",
-      live: "کانال‌ها",
-      search: "جستجو",
-      settings: "تنظیمات",
-      profile: "حساب",
-      collections: "کالکشن‌ها",
-      history: "پخش‌شده",
-      player: "پخش",
-    };
-    return map[screen] || screen || "خانه";
-  };
   const digits = useMemo(() => {
     const padded = onlyDigits(code).padEnd(6, " ");
     return padded.slice(0, 6).split("");
@@ -113,48 +123,50 @@ export default function RemotePage() {
     setScanning(false);
   }, []);
 
-  const claimWith = useCallback(async (input: { code?: string; ticket?: string }) => {
-    if (claimLockRef.current) return;
-    claimLockRef.current = true;
-    setStatus("claiming");
-    setMessage("");
-    try {
-      const claimed = await claimRemoteSession(input);
-      setSessionId(claimed.sessionId);
-      setRemoteToken(claimed.remoteToken);
-      setStatus("connected");
-      setMessage("متصل شد");
-      const initialScreen =
-        typeof window !== "undefined"
-          ? screenFromRemotePath(window.location.pathname)
-          : "home";
-      syncRemoteUrl(initialScreen === "remote" ? "home" : initialScreen);
-      setScreenLabel(screenTitle(initialScreen === "remote" ? "home" : initialScreen));
-      stopScanner();
+  const claimWith = useCallback(
+    async (input: { code?: string; ticket?: string }) => {
+      if (claimLockRef.current) return;
+      claimLockRef.current = true;
+      setStatus("claiming");
+      setMessage("");
+      try {
+        const claimed = await claimRemoteSession(input);
+        setSessionId(claimed.sessionId);
+        setRemoteToken(claimed.remoteToken);
+        setStatus("connected");
+        setMessage("");
+        const initialScreen =
+          typeof window !== "undefined"
+            ? screenFromRemotePath(window.location.pathname)
+            : "home";
+        const screen = initialScreen === "remote" ? "home" : initialScreen;
+        syncRemoteUrl(screen);
+        setScreenLabel(screenTitle(screen));
+        stopScanner();
 
-      transportRef.current?.disconnect();
-      const transport = new RemoteTransport(claimed.sessionId, claimed.remoteToken, {
-        onStatus: (s) => {
-          if (s === "open") setMessage("Realtime متصل");
-          if (s === "error") setMessage("Realtime قطع — HTTP فعال");
-        },
-        onScreenState: (screen) => {
-          syncRemoteUrl(screen);
-          setScreenLabel(screenTitle(screen));
-        },
-      });
-      transportRef.current = transport;
-      void transport.connect().catch(() => undefined);
-
-      // Instantly wake the TV — WS + HTTP hello.
-      transport.sendLegacy("remote.media", { action: "ping" });
-    } catch (error) {
-      setStatus("error");
-      setMessage(error instanceof Error ? error.message : "خطای اتصال");
-    } finally {
-      claimLockRef.current = false;
-    }
-  }, [stopScanner]);
+        transportRef.current?.disconnect();
+        const transport = new RemoteTransport(
+          claimed.sessionId,
+          claimed.remoteToken,
+          {
+            onScreenState: (next) => {
+              syncRemoteUrl(next);
+              setScreenLabel(screenTitle(next));
+            },
+          },
+        );
+        transportRef.current = transport;
+        void transport.connect().catch(() => undefined);
+        transport.sendLegacy("remote.media", { action: "ping" });
+      } catch (error) {
+        setStatus("error");
+        setMessage(error instanceof Error ? error.message : "خطای اتصال");
+      } finally {
+        claimLockRef.current = false;
+      }
+    },
+    [stopScanner],
+  );
 
   useEffect(() => {
     const ticket = readTicketFromHash();
@@ -164,7 +176,6 @@ export default function RemotePage() {
     if (ticket) {
       void claimWith({ ticket });
     } else if (queryCode.length === 6) {
-      // Pre-fill only; user taps اتصال to avoid burning rate-limit.
       window.setTimeout(() => digitRefs.current[5]?.focus(), 50);
     } else {
       window.setTimeout(() => digitRefs.current[0]?.focus(), 50);
@@ -174,21 +185,6 @@ export default function RemotePage() {
       stopScanner();
     };
   }, [claimWith, stopScanner]);
-
-  const statusLabel = useMemo(() => {
-    switch (status) {
-      case "claiming":
-        return "در حال اتصال…";
-      case "connected":
-        return "متصل";
-      case "error":
-        return "خطا";
-      case "disconnected":
-        return "قطع شد";
-      default:
-        return "آماده اتصال";
-    }
-  }, [status]);
 
   const claimManual = async () => {
     const next = onlyDigits(code);
@@ -300,6 +296,14 @@ export default function RemotePage() {
     });
   };
 
+  const sendDir = useCallback((dir: Dir) => {
+    transportRef.current?.sendHot(dir);
+  }, []);
+
+  const sendOk = useCallback(() => {
+    transportRef.current?.sendHot("ok");
+  }, []);
+
   const disconnect = () => {
     transportRef.current?.disconnect();
     transportRef.current = null;
@@ -368,8 +372,11 @@ export default function RemotePage() {
   };
 
   return (
-    <div className="min-h-screen bg-black text-white" dir="rtl">
-      <div className="mx-auto flex min-h-screen w-full max-w-md flex-col px-4 py-6">
+    <div
+      className="min-h-[100svh] bg-[#1a1a1a] text-white supports-[height:100dvh]:min-h-[100dvh]"
+      dir="rtl"
+    >
+      <div className="mx-auto flex min-h-[100svh] w-full max-w-[28rem] flex-col px-5 pb-8 pt-5 supports-[height:100dvh]:min-h-[100dvh]">
         {!connected ? (
           <section className="flex flex-1 flex-col items-center justify-center gap-5">
             <h1 className="sr-only">اتصال ریموت مجازی</h1>
@@ -470,194 +477,228 @@ export default function RemotePage() {
             </Link>
           </section>
         ) : (
-          <>
-            <header className="mb-4 flex items-center justify-between">
-              <button
-                type="button"
-                className="flex h-12 w-12 items-center justify-center rounded-full bg-[#e11d48]"
-                onClick={disconnect}
-                aria-label="قطع اتصال"
+          <section className="flex flex-1 flex-col">
+            {/* Top chrome */}
+            <header className="mb-6 flex items-center justify-between">
+              <RoundIconButton
+                ariaLabel="قطع اتصال"
+                tone="danger"
+                onPress={disconnect}
               >
-                ✕
-              </button>
-              <div className="text-lg font-bold">{screenLabel}</div>
-              <button
-                type="button"
-                className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10"
-                onClick={() =>
-                  void dispatch("remote.navigate", { destination: "search" })
+                <UnlinkIcon />
+              </RoundIconButton>
+              <h1 className="text-lg font-normal text-neutral-300">{screenLabel}</h1>
+              <RoundIconButton
+                ariaLabel="جستجو"
+                onPress={() =>
+                  dispatch("remote.navigate", { destination: "search" })
                 }
-                aria-label="جستجو"
               >
-                ⌕
-              </button>
+                <SearchIcon />
+              </RoundIconButton>
             </header>
 
-            <div className="mb-3 text-center text-sm text-white/70">
-              وضعیت: <span className="text-white">{statusLabel}</span>
-              {message ? <div className="mt-1 text-rose-300">{message}</div> : null}
-            </div>
-
-            {/* movie.af: pointerdown + hold-repeat — not click (click waits for pointerup). */}
-            <div
-              className="mx-auto mb-6 grid w-[280px] grid-cols-3 grid-rows-3 gap-2"
-              dir="ltr"
-            >
-              <div />
-              <PadButton
-                label="▲"
-                repeatMs={120}
-                onPress={() =>
-                  dispatch("remote.key", { key: "UP", action: "down" })
-                }
-              />
-              <div />
-              <PadButton
-                label="◀"
-                repeatMs={120}
-                onPress={() =>
-                  dispatch("remote.key", { key: "LEFT", action: "down" })
-                }
-              />
-              <PadButton
-                label="OK"
-                primary
-                onPress={() =>
-                  dispatch("remote.key", { key: "OK", action: "down" })
-                }
-              />
-              <PadButton
-                label="▶"
-                repeatMs={120}
-                onPress={() =>
-                  dispatch("remote.key", { key: "RIGHT", action: "down" })
-                }
-              />
-              <div />
-              <PadButton
-                label="▼"
-                repeatMs={120}
-                onPress={() =>
-                  dispatch("remote.key", { key: "DOWN", action: "down" })
-                }
-              />
-              <div />
-            </div>
-
-            <div className="mb-4 grid grid-cols-3 gap-3" dir="ltr">
-              <PadButton
-                label="خانه"
-                onPress={() =>
-                  dispatch("remote.key", { key: "HOME", action: "down" })
-                }
-              />
-              <PadButton
-                label="بازگشت"
-                onPress={() =>
-                  dispatch("remote.key", { key: "BACK", action: "down" })
-                }
-              />
-              <PadButton
-                label="⏯"
-                onPress={() => dispatch("remote.media", { action: "toggle" })}
-              />
-            </div>
-
-            <div className="mb-6 grid grid-cols-4 gap-2" dir="ltr">
-              <PadButton
-                label="-10ث"
-                onPress={() =>
-                  dispatch("remote.media", {
-                    action: "seek_backward",
-                    seconds: 10,
-                  })
-                }
-              />
-              <PadButton
-                label="+10ث"
-                onPress={() =>
-                  dispatch("remote.media", {
-                    action: "seek_forward",
-                    seconds: 10,
-                  })
-                }
-              />
-              <PadButton
-                label="🔊-"
-                onPress={() =>
-                  dispatch("remote.media", { action: "volume_down" })
-                }
-              />
-              <PadButton
-                label="🔊+"
-                onPress={() =>
-                  dispatch("remote.media", { action: "volume_up" })
-                }
-              />
-            </div>
-
-            <div className="mb-4 grid grid-cols-3 gap-2">
-              <Shortcut
-                label="فیلم‌ها"
-                onClick={() =>
-                  void dispatch("remote.navigate", { destination: "movies" })
-                }
-              />
-              <Shortcut
-                label="سریال‌ها"
-                onClick={() =>
-                  void dispatch("remote.navigate", { destination: "series" })
-                }
-              />
-              <Shortcut
-                label="کانال‌ها"
-                onClick={() =>
-                  void dispatch("remote.navigate", { destination: "channels" })
-                }
-              />
-            </div>
-
-            <div className="mt-auto rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-              <div className="mb-2 text-sm text-white/70">ارسال متن به جستجوی TV</div>
-              <div className="flex gap-2">
-                <input
-                  value={searchText}
-                  maxLength={100}
-                  onChange={(event) => setSearchText(event.target.value)}
-                  className="flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-sm"
-                  placeholder="متن جستجو"
+            <div className="mb-5 flex flex-col items-center gap-1">
+              <span className="text-sm text-neutral-400">بازگشت به</span>
+              <Link href="/" className="inline-flex items-center" aria-label="سینما">
+                <Image
+                  src="/images/cinema_logo.png"
+                  alt="سینما"
+                  width={120}
+                  height={34}
+                  className="h-8 w-auto object-contain"
+                  priority
                 />
-                <button
-                  type="button"
-                  disabled={!searchText.trim()}
-                  className="rounded-xl bg-white/10 px-3 py-2 disabled:opacity-40"
-                  onClick={() =>
-                    void dispatch("remote.text", { value: searchText.trim() })
-                  }
+              </Link>
+            </div>
+
+            {/* Mode toggle */}
+            <div className="mb-8 flex justify-center">
+              <div className="flex items-center gap-1 rounded-full bg-[#2a2a2a] p-1.5">
+                <ModeChip
+                  active={padMode === "dpad"}
+                  ariaLabel="حالت دکمه‌ها"
+                  onPress={() => setPadMode("dpad")}
                 >
-                  ارسال
-                </button>
+                  <DpadModeIcon />
+                </ModeChip>
+                <ModeChip
+                  active={padMode === "touch"}
+                  ariaLabel="حالت لمسی"
+                  onPress={() => setPadMode("touch")}
+                >
+                  <TouchModeIcon />
+                </ModeChip>
               </div>
             </div>
-          </>
+
+            {/* D-pad / touch pad */}
+            <div className="mb-8 flex flex-1 items-center justify-center">
+              {padMode === "dpad" ? (
+                <CircularDpad
+                  activeDir={activeDir}
+                  onDir={(dir) => {
+                    setActiveDir(dir);
+                    sendDir(dir);
+                  }}
+                  onDirEnd={() => setActiveDir(null)}
+                  onOk={sendOk}
+                />
+              ) : (
+                <TouchPad
+                  activeDir={activeDir}
+                  onDir={(dir) => {
+                    setActiveDir(dir);
+                    sendDir(dir);
+                  }}
+                  onDirEnd={() => setActiveDir(null)}
+                  onOk={sendOk}
+                />
+              )}
+            </div>
+
+            {/* Home / Back / Play */}
+            <div className="mb-8 flex items-center justify-center gap-4" dir="ltr">
+              <RoundIconButton
+                ariaLabel="خانه"
+                size="md"
+                onPress={() => dispatch("remote.key", { key: "HOME", action: "down" })}
+              >
+                <HomeIcon />
+              </RoundIconButton>
+              <PillButton
+                ariaLabel="بازگشت"
+                onPress={() => dispatch("remote.key", { key: "BACK", action: "down" })}
+              >
+                <BackArrowIcon />
+              </PillButton>
+              <RoundIconButton
+                ariaLabel="پخش"
+                size="md"
+                onPress={() => dispatch("remote.media", { action: "toggle" })}
+              >
+                <PlayIcon />
+              </RoundIconButton>
+            </div>
+
+            {/* Bottom shortcuts */}
+            <div className="mt-auto flex items-center justify-center gap-3">
+              <ShortcutPill
+                label="کانال‌ها"
+                onPress={() =>
+                  dispatch("remote.navigate", { destination: "channels" })
+                }
+              />
+              <ShortcutPill
+                label="سریال‌ها"
+                onPress={() =>
+                  dispatch("remote.navigate", { destination: "series" })
+                }
+              />
+              <ShortcutPill
+                label="فیلم‌ها"
+                onPress={() =>
+                  dispatch("remote.navigate", { destination: "movies" })
+                }
+              />
+            </div>
+
+            {message ? (
+              <p className="mt-4 text-center text-xs text-rose-300">{message}</p>
+            ) : null}
+          </section>
         )}
       </div>
     </div>
   );
 }
 
-function PadButton({
-  label,
-  onPress,
-  primary,
-  repeatMs,
+/* ─── Pad components ─── */
+
+function CircularDpad({
+  activeDir,
+  onDir,
+  onDirEnd,
+  onOk,
 }: {
-  label: string;
-  onPress: () => void;
-  primary?: boolean;
-  /** movie.af hold-repeat cadence (~120ms for D-pad). */
-  repeatMs?: number;
+  activeDir: Dir | null;
+  onDir: (dir: Dir) => void;
+  onDirEnd: () => void;
+  onOk: () => void;
 }) {
+  return (
+    <div
+      className="relative h-[17.5rem] w-[17.5rem] touch-none select-none rounded-full bg-gradient-to-b from-[#2c2c2c] to-[#1f1f1f] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_28px_rgba(0,0,0,0.45)]"
+      dir="ltr"
+    >
+      <div className="absolute inset-[1.35rem] rounded-full bg-gradient-to-b from-[#242424] to-[#171717] shadow-[inset_0_2px_8px_rgba(0,0,0,0.45)]" />
+
+      <DirZone
+        dir="up"
+        active={activeDir === "up"}
+        className="absolute inset-x-[22%] top-0 h-[34%]"
+        onDir={onDir}
+        onDirEnd={onDirEnd}
+      >
+        <ChevronUp className={chevClass(activeDir === "up")} />
+      </DirZone>
+      <DirZone
+        dir="down"
+        active={activeDir === "down"}
+        className="absolute inset-x-[22%] bottom-0 h-[34%]"
+        onDir={onDir}
+        onDirEnd={onDirEnd}
+      >
+        <ChevronDown className={chevClass(activeDir === "down")} />
+      </DirZone>
+      <DirZone
+        dir="left"
+        active={activeDir === "left"}
+        className="absolute inset-y-[22%] left-0 w-[34%]"
+        onDir={onDir}
+        onDirEnd={onDirEnd}
+      >
+        <ChevronLeft className={chevClass(activeDir === "left")} />
+      </DirZone>
+      <DirZone
+        dir="right"
+        active={activeDir === "right"}
+        className="absolute inset-y-[22%] right-0 w-[34%]"
+        onDir={onDir}
+        onDirEnd={onDirEnd}
+      >
+        <ChevronRight className={chevClass(activeDir === "right")} />
+      </DirZone>
+
+      <PressButton
+        ariaLabel="OK"
+        onPress={onOk}
+        className="absolute left-1/2 top-1/2 z-10 flex h-[5.25rem] w-[5.25rem] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-gradient-to-b from-[#323232] to-[#1c1c1c] text-xl font-medium tracking-wide text-white shadow-[inset_0_2px_0.5px_rgba(255,255,255,0.16),inset_0_-1px_0.5px_rgba(0,0,0,0.2),0_4px_14px_rgba(0,0,0,0.35)] active:from-[#1c1c1c] active:to-[#323232]"
+      >
+        OK
+      </PressButton>
+    </div>
+  );
+}
+
+function TouchPad({
+  activeDir,
+  onDir,
+  onDirEnd,
+  onOk,
+}: {
+  activeDir: Dir | null;
+  onDir: (dir: Dir) => void;
+  onDirEnd: () => void;
+  onOk: () => void;
+}) {
+  const state = useRef({
+    pointerId: null as number | null,
+    startX: 0,
+    startY: 0,
+    hasMoved: false,
+    direction: null as Dir | null,
+  });
   const repeatRef = useRef<number | null>(null);
 
   const clearRepeat = () => {
@@ -667,22 +708,49 @@ function PadButton({
     }
   };
 
-  const startPress = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    // Fire on pointerdown — do not wait for click/mouseup.
+  const startRepeat = (dir: Dir) => {
+    clearRepeat();
+    onDir(dir);
+    repeatRef.current = window.setInterval(() => onDir(dir), 120);
+  };
+
+  const onDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     event.preventDefault();
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
       // ignore
     }
-    onPress();
-    clearRepeat();
-    if (repeatMs && repeatMs > 0) {
-      repeatRef.current = window.setInterval(() => onPress(), repeatMs);
+    state.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      hasMoved: false,
+      direction: null,
+    };
+  };
+
+  const onMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const s = state.current;
+    if (s.pointerId !== event.pointerId) return;
+    const dx = event.clientX - s.startX;
+    const dy = event.clientY - s.startY;
+    const ax = Math.abs(dx);
+    const ay = Math.abs(dy);
+    if (Math.max(ax, ay) < 14) return;
+    s.hasMoved = true;
+    const dir: Dir = ax > ay ? (dx > 0 ? "right" : "left") : dy > 0 ? "down" : "up";
+    if (s.direction !== dir || repeatRef.current === null) {
+      s.direction = dir;
+      startRepeat(dir);
     }
   };
 
-  const endPress = (event: ReactPointerEvent<HTMLButtonElement>) => {
+  const onUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const s = state.current;
+    if (s.pointerId !== event.pointerId) return;
+    const wasTap = !s.hasMoved;
     clearRepeat();
     try {
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -691,42 +759,356 @@ function PadButton({
     } catch {
       // ignore
     }
+    state.current = {
+      pointerId: null,
+      startX: 0,
+      startY: 0,
+      hasMoved: false,
+      direction: null,
+    };
+    onDirEnd();
+    if (wasTap) onOk();
+  };
+
+  return (
+    <div
+      className="relative h-[17.5rem] w-[17.5rem] touch-none select-none rounded-full bg-gradient-to-b from-[#2c2c2c] to-[#1f1f1f] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_28px_rgba(0,0,0,0.45)]"
+      dir="ltr"
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <div className="pointer-events-none absolute inset-[1.35rem] rounded-full bg-gradient-to-b from-[#242424] to-[#171717]" />
+      <div
+        className={`pointer-events-none absolute left-1/2 top-1/2 z-10 flex h-[5.25rem] w-[5.25rem] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-gradient-to-b from-[#323232] to-[#1c1c1c] text-xl font-medium text-white shadow-[inset_0_2px_0.5px_rgba(255,255,255,0.16)] transition-transform duration-150 ${
+          activeDir === "up"
+            ? "-translate-y-[calc(50%+28px)]"
+            : activeDir === "down"
+              ? "-translate-y-[calc(50%-28px)]"
+              : activeDir === "left"
+                ? "-translate-x-[calc(50%+28px)] -translate-y-1/2"
+                : activeDir === "right"
+                  ? "-translate-x-[calc(50%-28px)] -translate-y-1/2"
+                  : ""
+        }`}
+      >
+        OK
+      </div>
+    </div>
+  );
+}
+
+function DirZone({
+  dir,
+  active,
+  className,
+  onDir,
+  onDirEnd,
+  children,
+}: {
+  dir: Dir;
+  active: boolean;
+  className: string;
+  onDir: (dir: Dir) => void;
+  onDirEnd: () => void;
+  children: ReactNode;
+}) {
+  const repeatRef = useRef<number | null>(null);
+
+  const clear = () => {
+    if (repeatRef.current !== null) {
+      window.clearInterval(repeatRef.current);
+      repeatRef.current = null;
+    }
+  };
+
+  const start = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // ignore
+    }
+    onDir(dir);
+    clear();
+    // movie.af hold cadence
+    repeatRef.current = window.setInterval(() => onDir(dir), 120);
+  };
+
+  const end = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    clear();
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+    onDirEnd();
   };
 
   return (
     <button
       type="button"
-      onPointerDown={startPress}
-      onPointerUp={endPress}
-      onPointerCancel={endPress}
-      onPointerLeave={endPress}
-      onContextMenu={(event) => event.preventDefault()}
-      className={`flex h-16 touch-manipulation items-center justify-center rounded-2xl text-lg font-bold select-none ${
-        primary ? "bg-[#e11d48]" : "bg-[#1a1f29]"
-      }`}
+      data-direction={dir}
+      data-active={active ? "true" : "false"}
+      aria-label={dir}
+      onPointerDown={start}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onPointerLeave={(e) => {
+        if (e.pointerType === "mouse") end(e);
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+      className={`z-[1] flex touch-none items-center justify-center text-transparent ${className}`}
     >
-      {label}
+      {children}
     </button>
   );
 }
 
-function Shortcut({
-  label,
-  onClick,
+function PressButton({
+  children,
+  onPress,
+  className,
+  ariaLabel,
 }: {
-  label: string;
-  onClick: () => void;
+  children: ReactNode;
+  onPress: () => void;
+  className?: string;
+  ariaLabel?: string;
 }) {
   return (
     <button
       type="button"
+      aria-label={ariaLabel}
       onPointerDown={(event) => {
+        if (event.pointerType === "mouse" && event.button !== 0) return;
         event.preventDefault();
-        onClick();
+        event.stopPropagation();
+        onPress();
       }}
-      className="touch-manipulation select-none rounded-full bg-[#1a1f29] px-3 py-3 text-sm font-semibold"
+      onContextMenu={(e) => e.preventDefault()}
+      className={`touch-manipulation select-none ${className || ""}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function RoundIconButton({
+  children,
+  onPress,
+  ariaLabel,
+  tone = "neutral",
+  size = "lg",
+}: {
+  children: ReactNode;
+  onPress: () => void;
+  ariaLabel: string;
+  tone?: "neutral" | "danger";
+  size?: "lg" | "md";
+}) {
+  const dim = size === "lg" ? "h-[3.75rem] w-[3.75rem]" : "h-14 w-14";
+  const toneClass =
+    tone === "danger"
+      ? "bg-[#7f1d1d]/bg-[#40404099]"
+      : "bg-[#40404099] hover:bg-[#4040407A] active:bg-neutral-600";
+  return (
+    <PressButton
+      ariaLabel={ariaLabel}
+      onPress={onPress}
+      className={`flex ${dim} items-center justify-center rounded-full text-white/85 backdrop-blur-[4px] transition-all duration-200 ${toneClass}`}
+    >
+      {children}
+    </PressButton>
+  );
+}
+
+function PillButton({
+  children,
+  onPress,
+  ariaLabel,
+}: {
+  children: ReactNode;
+  onPress: () => void;
+  ariaLabel: string;
+}) {
+  return (
+    <PressButton
+      ariaLabel={ariaLabel}
+      onPress={onPress}
+      className="flex h-14 min-w-[7.5rem] items-center justify-center rounded-full bg-[#40404099] px-8 text-white/85 backdrop-blur-[4px] transition-all duration-200 hover:bg-[#4040407A] active:bg-neutral-600"
+    >
+      {children}
+    </PressButton>
+  );
+}
+
+function ShortcutPill({
+  label,
+  onPress,
+}: {
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <PressButton
+      onPress={onPress}
+      className="flex h-14 flex-1 items-center justify-center rounded-full bg-[#40404099] px-3 text-base font-normal text-white/80 backdrop-blur-[4px] transition-all duration-200 hover:bg-[#4040407A] active:bg-neutral-600"
     >
       {label}
-    </button>
+    </PressButton>
+  );
+}
+
+function ModeChip({
+  children,
+  active,
+  onPress,
+  ariaLabel,
+}: {
+  children: ReactNode;
+  active: boolean;
+  onPress: () => void;
+  ariaLabel: string;
+}) {
+  return (
+    <PressButton
+      ariaLabel={ariaLabel}
+      onPress={onPress}
+      className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors ${
+        active ? "bg-[#3a3a3a] text-white" : "bg-transparent text-white/45"
+      }`}
+    >
+      {children}
+    </PressButton>
+  );
+}
+
+function chevClass(active: boolean): string {
+  return `size-8 text-neutral-500 transition-all duration-150 ${
+    active ? "size-10 text-neutral-50" : "group-hover:text-neutral-50"
+  }`;
+}
+
+/* ─── Icons ─── */
+
+function UnlinkIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M8.5 15.5 6 18a3.5 3.5 0 0 1-5-5l2.2-2.2"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <path
+        d="m15.5 8.5 2.5-2.5a3.5 3.5 0 0 1 5 5L21 13"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <path d="M8 12h8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="m18 6 3-3M3 21l3-3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function SearchIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.8" />
+      <path d="m20 20-3.5-3.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function HomeIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function BackArrowIcon() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M14 6 8 12l6 6"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function PlayIcon() {
+  return (
+    <svg width="20" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M8 5.5v13l11-6.5L8 5.5Z" />
+    </svg>
+  );
+}
+
+function DpadModeIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M12 3v6M12 15v6M3 12h6M15 12h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+    </svg>
+  );
+}
+
+function TouchModeIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <rect x="4" y="5" width="16" height="14" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M8 9h8M8 12h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ChevronUp({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="m6 14 6-6 6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ChevronDown({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="m6 10 6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ChevronLeft({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="m14 6-6 6 6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ChevronRight({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="m10 6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }

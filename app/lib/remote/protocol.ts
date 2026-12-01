@@ -28,6 +28,13 @@ export type RemoteWireMessage =
   | { type: "ping" }
   | { type: "pong"; t?: number }
   | {
+      type: "signal";
+      payload: {
+        description?: RTCSessionDescriptionInit;
+        candidate?: RTCIceCandidateInit;
+      };
+    }
+  | {
       type: "screen_state";
       screen: string;
       language?: string;
