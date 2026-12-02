@@ -23,6 +23,7 @@ import {
   HOME_FEATURED_SLIDES,
   type FeaturedCatalogItem,
 } from "../../lib/catalog/home";
+import { toClientSafeAssetUrl } from "../../lib/cinema-image";
 import { TV_FOCUS_RING_CLASS } from "../../lib/tv/focus";
 import {
   viewerPrimaryButtonLgClass,
@@ -131,15 +132,16 @@ export default function HomeHero({ items }: { items: FeaturedCatalogItem[] }) {
     }
 
     const next = slides[(safeIndex + 1) % slides.length];
-    const href =
+    const href = toClientSafeAssetUrl(
       next?.poster_image?.src ||
-      next?.poster_url ||
-      next?.backdrop_image?.src ||
-      next?.backdrop_image?.original ||
-      next?.backdrop_url ||
-      next?.details.backdrop_url;
+        next?.poster_url ||
+        next?.backdrop_image?.src ||
+        next?.backdrop_image?.original ||
+        next?.backdrop_url ||
+        next?.details.backdrop_url,
+    );
 
-    if (!href?.trim()) {
+    if (!href) {
       return;
     }
 

@@ -10,6 +10,7 @@ import {
   isTmdbImageUrl,
   normalizeImageAsset,
   normalizeImageUrl,
+  toClientSafeAssetUrl,
   pickImageSrc,
   pickProfileImageSrc,
   preferRenderableUrl,
@@ -49,6 +50,17 @@ describe("cinema-image utilities", () => {
     );
     expect(normalizeImageUrl(null)).toBeNull();
     expect(normalizeImageUrl("")).toBeNull();
+  });
+
+  it("makes cinema.af asset URLs safe for HTTPS pages", () => {
+    expect(
+      toClientSafeAssetUrl(
+        "http://cinema.af/images/2026/file.jpg?width=384&quality=65&sharpen=60",
+      ),
+    ).toBe("/images/2026/file.jpg?width=384&quality=65&sharpen=60");
+    expect(toClientSafeAssetUrl("http://cinema.af/content/x/master.m3u8")).toBe(
+      "https://cinema.af/content/x/master.m3u8",
+    );
   });
 
   it("builds srcset string from srcset_string when available", () => {

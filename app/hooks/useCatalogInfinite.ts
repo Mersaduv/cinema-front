@@ -130,6 +130,15 @@ export function useCatalogInfinite({
     cursorCacheRef.current.clear();
   }, [filterSignature]);
 
+  const initialFallback = useMemo(
+    () => ({
+      items: initialItems,
+      meta: toCarouselMeta(initialMeta, pageSize),
+      error: initialError,
+    }),
+    [initialError, initialItems, initialMeta, pageSize],
+  );
+
   const { data, isLoading, isValidating, error: swrError } = useSWR(
     `${kind}:infinite:${filterSignature}`,
     async () => {
@@ -150,6 +159,20 @@ export function useCatalogInfinite({
         throw new Error(result.error);
       }
 
+      // Keep SSR seed when a same-query client refetch spuriously returns empty.
+      if (
+        isInitialQuery &&
+        initialItems.length > 0 &&
+        result.items.length === 0 &&
+        !result.error
+      ) {
+        return {
+          items: initialItems,
+          meta: toCarouselMeta(initialMeta, pageSize),
+          error: "",
+        };
+      }
+
       return {
         items: result.items,
         meta: result.meta as CarouselMeta,
@@ -157,13 +180,7 @@ export function useCatalogInfinite({
       };
     },
     {
-      fallbackData: isInitialQuery
-        ? {
-            items: initialItems,
-            meta: toCarouselMeta(initialMeta, pageSize),
-            error: initialError,
-          }
-        : undefined,
+      fallbackData: isInitialQuery ? initialFallback : undefined,
       ...CATALOG_LIST_SWR_OPTIONS,
     },
   );

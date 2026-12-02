@@ -6,7 +6,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import ActiveFilterChips from "./ActiveFilterChips";
 import CatalogFiltersBar from "./CatalogFiltersBar";
 import CatalogPage from "./CatalogPage";
-import { CatalogFiltersBarSkeleton } from "../skeletons/CatalogPageSkeleton";
+import CatalogPageSkeleton, {
+  CatalogFiltersBarSkeleton,
+} from "../skeletons/CatalogPageSkeleton";
 import { useFilterOptions } from "../../hooks/useFilterOptions";
 import type { CatalogFiltersState } from "../../lib/catalog/search-params";
 import {
@@ -65,7 +67,7 @@ export default function AnimationCatalogClient({
   latestSliderSlot?: ReactNode;
 }) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<CatalogPageSkeleton />}>
       <AnimationCatalogClientInner
         initialSubtypes={initialSubtypes}
         initialItems={initialItems}
@@ -154,9 +156,26 @@ function AnimationCatalogClientInner({
     setIsLoadingMore(false);
   }, [fetchSignature]);
 
+  // Wait for genre id resolution — refetching with raw slugs returns an empty catalog.
+  const filterOptionsReady =
+    !filterOptionsLoading ||
+    filterOptions.movie_genres.length > 0 ||
+    (filterOptions.catalog_genres?.length ?? 0) > 0 ||
+    filterOptions.tv_genres.length > 0;
+
   const { data, isLoading, isValidating } = useSWR(
-    `animation:infinite:${fetchSignature}`,
+    filterOptionsReady || isInitialQuery
+      ? `animation:infinite:${fetchSignature}:${filterOptionsReady ? "ready" : "seed"}`
+      : null,
     async () => {
+      if (!filterOptionsReady && isInitialQuery) {
+        return {
+          items: initialItems,
+          meta: initialMeta,
+          error: initialError,
+        };
+      }
+
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -170,6 +189,19 @@ function AnimationCatalogClientInner({
 
       if (result.error && result.items.length === 0) {
         throw new Error(result.error);
+      }
+
+      if (
+        isInitialQuery &&
+        initialItems.length > 0 &&
+        result.items.length === 0 &&
+        !result.error
+      ) {
+        return {
+          items: initialItems,
+          meta: initialMeta,
+          error: "",
+        };
       }
 
       return result;

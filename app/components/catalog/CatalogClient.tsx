@@ -5,7 +5,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import CatalogPage from "./CatalogPage";
 import CatalogFiltersBar from "./CatalogFiltersBar";
 import ActiveFilterChips from "./ActiveFilterChips";
-import { CatalogFiltersBarSkeleton } from "../skeletons/CatalogPageSkeleton";
+import CatalogPageSkeleton, {
+  CatalogFiltersBarSkeleton,
+} from "../skeletons/CatalogPageSkeleton";
 import { useFilterOptions } from "../../hooks/useFilterOptions";
 import { useIsTvCompat } from "../../hooks/useTvCapabilities";
 import { useTvDebouncedReplace } from "../../hooks/useTvDebouncedReplace";
@@ -44,7 +46,7 @@ export default function CatalogClient({
   latestSliderSlot?: ReactNode;
 }) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<CatalogPageSkeleton />}>
       <CatalogClientInner
         kind={kind}
         initialItems={initialItems}

@@ -59,8 +59,30 @@ export async function fetchSeriesPlaybackBootstrap(
   return response.data.playback;
 }
 
+function toHttpsCinemaUrl(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed || !/^http:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.hostname === "cinema.af" ||
+      parsed.hostname.endsWith(".cinema.af")
+    ) {
+      parsed.protocol = "https:";
+      return parsed.toString();
+    }
+  } catch {
+    return trimmed;
+  }
+
+  return trimmed;
+}
+
 export function prefetchPlaybackManifest(url: string | null | undefined) {
-  const trimmed = url?.trim();
+  const trimmed = toHttpsCinemaUrl(url?.trim() || "");
   if (!trimmed || typeof document === "undefined") {
     return;
   }

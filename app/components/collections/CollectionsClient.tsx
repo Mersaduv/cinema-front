@@ -29,7 +29,24 @@ export default function CollectionsClient({
 }) {
   const { data, isLoading, isValidating, error } = useSWR(
     "collections:catalog",
-    () => fetchCollectionsCatalogRest(1, 48),
+    async () => {
+      const result = await fetchCollectionsCatalogRest(1, 48);
+
+      if (result.error && result.items.length === 0) {
+        throw new Error(result.error);
+      }
+
+      // Preserve SSR seed if a client refetch returns an empty success payload.
+      if (initialItems.length > 0 && result.items.length === 0 && !result.error) {
+        return {
+          items: initialItems,
+          meta: initialMeta,
+          error: "",
+        };
+      }
+
+      return result;
+    },
     {
       fallbackData: {
         items: initialItems,
