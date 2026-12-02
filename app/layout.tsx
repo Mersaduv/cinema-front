@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import Script from "next/script";
+import { Suspense } from "react";
 import "./globals.css";
 import "./tv-compat.css";
 import Providers from "./providers";
@@ -95,7 +96,16 @@ export default function RootLayout({
         />
       </head>
       <body className={`${iranSansX.variable} font-sans antialiased`}>
-        <Providers>{children}</Providers>
+        {/*
+          cacheComponents: AuthProvider (useRouter) + AppChrome (usePathname)
+          must sit under Suspense or prerender of /movies/[slug] fails.
+          Fallback stays a dark shell — never null — so hard refresh is not blank.
+        */}
+        <Suspense
+          fallback={<div className="min-h-screen bg-[#05070b]" aria-busy="true" />}
+        >
+          <Providers>{children}</Providers>
+        </Suspense>
       </body>
     </html>
   );
