@@ -9,7 +9,7 @@ export const MOVIE_SECTION_CLASS = "movie-section";
 
 /** Horizontal rail slide — fixed share of the section container (cqw) */
 export const SLIDER_SLIDE_CLASS =
-  "movie-rail-slide shrink-0 snap-start";
+  "movie-rail-slide shrink-0 md:snap-start";
 
 /** Flex track gap for ContentListSlider */
 export const SLIDER_TRACK_GAP_CLASS = "movie-rail-track";

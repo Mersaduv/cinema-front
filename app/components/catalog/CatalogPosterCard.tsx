@@ -156,6 +156,8 @@ export default function CatalogPosterCard({
   return (
     <Link
       href={href}
+      prefetch
+      scroll={false}
       aria-label={item.title}
       data-tv-focusable
       data-tv-grid-item={carouselItem ? undefined : true}

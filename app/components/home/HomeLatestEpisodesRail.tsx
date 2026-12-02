@@ -21,7 +21,7 @@ export type LatestEpisodeCard = {
 };
 
 const LANDSCAPE_SLIDE_CLASS =
-  "shrink-0 snap-start w-[62%] min-w-[220px] max-w-[340px] sm:w-[44%] md:w-[34%] lg:w-[26%] xl:w-[22%]";
+  "shrink-0 md:snap-start w-[62%] min-w-[220px] max-w-[340px] sm:w-[44%] md:w-[34%] lg:w-[26%] xl:w-[22%]";
 
 export default function HomeLatestEpisodesRail({
   items,
@@ -58,6 +58,8 @@ export default function HomeLatestEpisodesRail({
             >
               <Link
                 href={href}
+                prefetch
+                scroll={false}
                 aria-label={label}
                 data-tv-focusable
                 data-tv-carousel-item

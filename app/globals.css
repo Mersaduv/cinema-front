@@ -36,7 +36,14 @@
   width: 42%;
   min-width: 42%;
   max-width: 42%;
-  scroll-snap-align: start;
+  /* Snap only from md up — mobile snap+focus jumps the rail when tapping a card. */
+  scroll-snap-align: none;
+}
+
+@media (min-width: 768px) {
+  .movie-rail-slide {
+    scroll-snap-align: start;
+  }
 }
 
 .catalog-poster-grid {
