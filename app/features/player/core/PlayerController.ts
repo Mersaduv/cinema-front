@@ -60,6 +60,7 @@ export class PlayerController {
   private abortController: AbortController | null = null;
   private watchdogTimer: number | null = null;
   private recoveryAttempt = 0;
+  private fatalNetworkRetries = 0;
   private recoveryPhase: RecoveryPhase = "none";
   private lastKnownTime = 0;
   private lastKnownQuality = -1;
@@ -141,6 +142,7 @@ export class PlayerController {
     this.bindVideoEvents(video);
     this.bindVisibilityHandler();
 
+    this.fatalNetworkRetries = 0;
     this.transition("load");
     this.startWatchdog();
 
@@ -158,6 +160,7 @@ export class PlayerController {
 
     this.softTeardownEngine();
     this.recoveryAttempt = 0;
+    this.fatalNetworkRetries = 0;
     this.recoveryPhase = "none";
     this.errorMessage = "";
     this.currentSource = mediaResolver.resolveSource(source);
@@ -247,15 +250,17 @@ export class PlayerController {
         this.sync.setManagedSubtitleUrl(resolved.subtitleUrl);
         this.managedSubtitleEnabled = true;
         engine.disableEmbeddedSubtitles();
-        try {
-          await this.sync.loadExternalSubtitles(
-            resolved.subtitleUrl,
-            this.abortController?.signal,
-          );
-          this.sync.startSubtitleLoop(this.callbacks.onSubtitleLines);
-        } catch {
-          // Subtitle load failure is non-fatal.
-        }
+        // Don't block first frame on subtitle download — load in parallel.
+        const subtitleUrl = resolved.subtitleUrl;
+        const signal = this.abortController?.signal;
+        void this.sync
+          .loadExternalSubtitles(subtitleUrl, signal)
+          .then(() => {
+            this.sync.startSubtitleLoop(this.callbacks.onSubtitleLines);
+          })
+          .catch(() => {
+            // Subtitle load failure is non-fatal.
+          });
       }
     }
   }
@@ -627,6 +632,13 @@ export class PlayerController {
       }
 
       if (type === "networkError") {
+        this.fatalNetworkRetries += 1;
+        // Mobile: Mixed Content / blocked segments used to spin forever on recoverNetwork alone.
+        if (this.fatalNetworkRetries >= 3) {
+          this.fatalNetworkRetries = 0;
+          void this.runRecovery("retry");
+          return;
+        }
         this.engine?.recoverNetwork();
         return;
       }

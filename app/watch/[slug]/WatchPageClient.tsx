@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { memo, useCallback, useEffect, useRef } from "react";
 import { Provider } from "urql";
@@ -12,9 +13,20 @@ import type {
 import type { DrmConfig } from "../../features/player/types/playback.types";
 import { PlayerSkeleton } from "../../features/player/components/PlayerSkeleton";
 import { WatchAuthGate } from "../../components/WatchAuthGate";
-import HlsVideoPlayer from "../../components/player/HlsVideoPlayer";
+import {
+  prefetchPlaybackManifest,
+  prefetchPlayerBundle,
+} from "../../lib/watch-bootstrap";
 import TvPolyfills from "./TvPolyfills";
 import { useWatchData } from "./hooks/useWatchData";
+
+const HlsVideoPlayer = dynamic(
+  () => import("../../components/player/HlsVideoPlayer"),
+  {
+    ssr: false,
+    loading: () => <PlayerSkeleton />,
+  },
+);
 
 function buildDrmConfig(
   drm?: { scheme?: string | null; licenseUrl?: string | null } | null,
@@ -164,6 +176,15 @@ const WatchPageInner = memo(function WatchPageInner() {
   const isEpisodeTransition =
     isSeriesPlayback && !hasPlayableSource && playerEverMountedRef.current;
   const showInitialSkeleton = showSkeleton && !playerEverMountedRef.current;
+
+  // Warm player JS + the exact manifest URL in parallel with React tree build.
+  useEffect(() => {
+    prefetchPlayerBundle();
+  }, []);
+
+  useEffect(() => {
+    prefetchPlaybackManifest(activeHlsUrl || activeProgressiveUrl);
+  }, [activeHlsUrl, activeProgressiveUrl]);
 
   useEffect(() => {
     const meta = document.querySelector('meta[name="viewport"]');

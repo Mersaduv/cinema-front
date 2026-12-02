@@ -165,16 +165,23 @@ function PlayerShellComponent({
     videoRef,
   );
 
+  // Hide spinner as soon as playback has started or metadata+buffer is usable —
+  // waiting for HAVE_CURRENT_DATA felt like a multi-second hang on mobile.
+  const playbackStarted =
+    isPlaying || fsmState === "playing" || fsmState === "paused";
   const awaitingFirstFrame =
     !error &&
     !tvPlayBlocked &&
     fsmState !== "ended" &&
-    !hasCurrentData;
+    !playbackStarted &&
+    !hasCurrentData &&
+    readyState < HTMLMediaElement.HAVE_METADATA;
 
   const showBufferingOverlay =
     !error &&
     !isDraggingSeek &&
     !tvPlayBlocked &&
+    !playbackStarted &&
     (isLoading ||
       isSourceTransitioning ||
       fsmState === "seeking" ||
@@ -187,7 +194,6 @@ function PlayerShellComponent({
     (awaitingFirstFrame ||
       fsmState === "idle" ||
       isSourceTransitioning);
-
   useWatchProgress({
     media: watchMedia ?? null,
     userId: user?.id != null ? String(user.id) : null,

@@ -52,13 +52,23 @@ const nextConfig: NextConfig = {
   },
 
   async rewrites() {
+    const mediaOrigin = (
+      process.env.NEXT_PUBLIC_CDN_ORIGIN?.trim() || "https://cinema.af"
+    ).replace(/\/$/, "");
+    const httpsOrigin = mediaOrigin.replace(/^http:\/\//i, "https://");
+
     return [
       {
-        source: '/content2/:path*',
-        destination: 'http://cinema.af/content2/:path*',
+        source: "/content2/:path*",
+        destination: `${httpsOrigin}/content2/:path*`,
+      },
+      {
+        source: "/content/:path*",
+        destination: `${httpsOrigin}/content/:path*`,
       },
     ];
   },
 };
+
 
 export default nextConfig;

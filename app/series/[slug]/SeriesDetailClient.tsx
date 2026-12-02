@@ -75,29 +75,13 @@ export default function SeriesDetailClient({
     link.href = `/watch/${initialSeries.slug}?${params.toString()}`;
     document.head.appendChild(link);
 
-    const prefetchPlayer = () => {
-      void import("../../components/player/HlsVideoPlayer").catch(() => {
-        // Stale chunk after rebuild — ignore; watch page will load fresh assets.
-      });
-    };
-
-    let idleId: number | undefined;
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-
-    if (typeof window.requestIdleCallback === "function") {
-      idleId = window.requestIdleCallback(prefetchPlayer, { timeout: 2000 });
-    } else {
-      timeoutId = setTimeout(prefetchPlayer, 500);
-    }
+    // Immediate player-bundle warmup — Watch is often tapped within the first second.
+    void import("../../components/player/HlsVideoPlayer").catch(() => {
+      // Stale chunk after rebuild — ignore; watch page will load fresh assets.
+    });
 
     return () => {
       link.remove();
-      if (idleId !== undefined) {
-        window.cancelIdleCallback(idleId);
-      }
-      if (timeoutId !== undefined) {
-        window.clearTimeout(timeoutId);
-      }
     };
   }, [initialSeries.slug]);
 

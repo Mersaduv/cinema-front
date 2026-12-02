@@ -96,18 +96,26 @@ describe("playback-networking", () => {
       configurable: true,
       value: {
         location: {
-          href: "http://cinema.af/new-cinema/watch/demo",
+          href: "https://cinema.af/watch/demo",
           hostname: "cinema.af",
-          origin: "http://cinema.af",
+          origin: "https://cinema.af",
+          protocol: "https:",
         },
       },
     });
 
+    // HTTPS page must never keep absolute http:// cinema media (mobile Mixed Content).
     expect(
       rewriteCdnUrlForPlayback(
         "http://cinema.af/content2/beta/demo/master.m3u8",
       ),
-    ).toBe("http://cinema.af/content2/beta/demo/master.m3u8");
+    ).toBe("/content2/beta/demo/master.m3u8");
+
+    expect(
+      rewriteCdnUrlForPlayback(
+        "http://cinema.af/content/movies-2026-HLS/demo/master.m3u8",
+      ),
+    ).toBe("/content/movies-2026-HLS/demo/master.m3u8");
   });
 
   it("marks fetch init as no-store for playback traffic", () => {

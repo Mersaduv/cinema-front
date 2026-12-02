@@ -1,4 +1,10 @@
 import { apiClient } from "./api";
+import { mediaResolver } from "../features/player/core/MediaResolver";
+import { isProgressiveVideoUrl } from "../features/player/utils/format";
+import {
+  rewriteCdnUrlForPlayback,
+  upgradeCinemaAfToHttps,
+} from "./playback-networking";
 
 export type WatchPlaybackBootstrap = {
   id?: string;
@@ -59,36 +65,28 @@ export async function fetchSeriesPlaybackBootstrap(
   return response.data.playback;
 }
 
-function toHttpsCinemaUrl(url: string): string {
-  const trimmed = url.trim();
-  if (!trimmed || !/^http:\/\//i.test(trimmed)) {
-    return trimmed;
-  }
-
-  try {
-    const parsed = new URL(trimmed);
-    if (
-      parsed.hostname === "cinema.af" ||
-      parsed.hostname.endsWith(".cinema.af")
-    ) {
-      parsed.protocol = "https:";
-      return parsed.toString();
-    }
-  } catch {
-    return trimmed;
-  }
-
-  return trimmed;
-}
-
+/**
+ * Prefetch the exact URL the player will request (including HTTPS upgrade +
+ * same-origin manifest proxy). Detail-page warmup only helps if URLs match.
+ */
 export function prefetchPlaybackManifest(url: string | null | undefined) {
-  const trimmed = toHttpsCinemaUrl(url?.trim() || "");
-  if (!trimmed || typeof document === "undefined") {
+  const raw = upgradeCinemaAfToHttps(url?.trim() || "");
+  if (!raw || typeof document === "undefined") {
+    return;
+  }
+
+  const href = (
+    isProgressiveVideoUrl(raw)
+      ? rewriteCdnUrlForPlayback(raw)
+      : mediaResolver.resolveHlsMasterUrl(raw)
+  ).trim();
+
+  if (!href) {
     return;
   }
 
   const existing = document.head.querySelector(
-    `link[data-cinema-manifest-prefetch="${CSS.escape(trimmed)}"]`,
+    `link[data-cinema-manifest-prefetch="${CSS.escape(href)}"]`,
   );
   if (existing) {
     return;
@@ -97,8 +95,29 @@ export function prefetchPlaybackManifest(url: string | null | undefined) {
   const link = document.createElement("link");
   link.rel = "prefetch";
   link.as = "fetch";
-  link.href = trimmed;
+  link.href = href;
   link.crossOrigin = "anonymous";
-  link.setAttribute("data-cinema-manifest-prefetch", trimmed);
+  link.setAttribute("data-cinema-manifest-prefetch", href);
   document.head.appendChild(link);
+
+  // Also warm the network cache with a real fetch (link prefetch alone is flaky on iOS).
+  void fetch(href, {
+    method: "GET",
+    mode: "cors",
+    credentials: "omit",
+    cache: "force-cache",
+    headers: { Accept: "application/vnd.apple.mpegurl, */*" },
+  }).catch(() => {
+    // Prefetch is best-effort.
+  });
+}
+
+/** Kick off player JS parse early (detail / watch bootstrap). */
+export function prefetchPlayerBundle() {
+  if (typeof window === "undefined") {
+    return;
+  }
+  void import("../components/player/HlsVideoPlayer").catch(() => {
+    // Stale chunk after rebuild — ignore.
+  });
 }

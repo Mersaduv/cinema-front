@@ -57,7 +57,7 @@ function waitForSeek(video: HTMLVideoElement, targetTime: number): Promise<void>
     };
 
     const onSeeked = () => finish();
-    const timeoutId = window.setTimeout(finish, 2500);
+    const timeoutId = window.setTimeout(finish, 900);
 
     video.addEventListener("seeked", onSeeked);
   });
@@ -215,15 +215,28 @@ function applyInitialSubtitleTrack(
 
 function resolvePlayerConfig(video: HTMLVideoElement) {
   const caps = detectDeviceCapabilities({ video });
-  if (!caps.isTv) {
-    return DEFAULT_PLAYER_CONFIG;
+  if (caps.isTv) {
+    return {
+      ...DEFAULT_PLAYER_CONFIG,
+      watchdogTimeoutMs: 60_000,
+      maxRecoveryRetries: 10,
+    };
   }
 
-  return {
-    ...DEFAULT_PLAYER_CONFIG,
-    watchdogTimeoutMs: 60_000,
-    maxRecoveryRetries: 10,
-  };
+  // Phones: smallest first segment + faster fail/recover for instant open feel.
+  if (caps.family === "mobile") {
+    return {
+      ...DEFAULT_PLAYER_CONFIG,
+      watchdogTimeoutMs: 22_000,
+      maxRecoveryRetries: 4,
+      coldStartMaxLevel: 0,
+      initialBufferTargetSeconds: 2,
+      steadyBufferTargetSeconds: 18,
+      lowBufferThresholdSeconds: 2,
+    };
+  }
+
+  return DEFAULT_PLAYER_CONFIG;
 }
 
 /** Stable store actions — never subscribe to the full store in this hook. */
@@ -849,10 +862,10 @@ export function usePlayer({
         return;
       }
 
-      // Progressive MP4 should start almost immediately; HLS may need a bit longer.
+      // Progressive MP4 should start almost immediately; HLS fallback is a safety net only.
       startupFallbackTimerRef.current = window.setTimeout(() => {
         void runStartupPlayback();
-      }, isProgressiveOnly ? 1200 : 5000);
+      }, isProgressiveOnly ? 800 : 2200);
     };
 
     const onStartupReady = () => {

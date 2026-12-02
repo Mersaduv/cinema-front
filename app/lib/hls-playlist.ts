@@ -1,14 +1,17 @@
-import { rewriteCdnUrlForPlayback } from "./playback-networking";
-
-const DEFAULT_CDN_ORIGIN = "http://cinema.af";
+import {
+  isCinemaMediaPath,
+  rewriteCdnUrlForPlayback,
+  resolveCdnOrigin,
+  upgradeCinemaAfToHttps,
+} from "./playback-networking";
 
 export function resolveCdnOriginForPlaylist(): string {
-  return process.env.NEXT_PUBLIC_CDN_ORIGIN?.trim() || DEFAULT_CDN_ORIGIN;
+  return resolveCdnOrigin();
 }
 
-/** Always map CDN absolute URLs to same-origin /content2 paths (server + client). */
+/** Always map CDN absolute URLs to same-origin /content or /content2 paths. */
 export function rewriteCdnUrlToRelativeContent2(url: string): string {
-  const trimmed = url.trim();
+  const trimmed = upgradeCinemaAfToHttps(url.trim());
   if (!trimmed) {
     return trimmed;
   }
@@ -19,7 +22,7 @@ export function rewriteCdnUrlToRelativeContent2(url: string): string {
 
     if (
       parsed.hostname === cdn.hostname &&
-      parsed.pathname.startsWith("/content2/")
+      isCinemaMediaPath(parsed.pathname)
     ) {
       return `${parsed.pathname}${parsed.search}${parsed.hash}`;
     }

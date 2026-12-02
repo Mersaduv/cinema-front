@@ -69,21 +69,26 @@ export class HLSEngine implements PlaybackEngine {
       steadyBuffer,
     );
 
+    const preferFastStart = performanceClass !== "high";
+
     this.hls = new Hls({
       enableWorker: this.options.enableWorker ?? true,
       lowLatencyMode: false,
+      // Always begin at lowest rung; ABR ramps after first fragment.
       startLevel: 0,
       maxBufferLength: initialBuffer,
       maxMaxBufferLength: initialBuffer,
-      abrEwmaDefaultEstimate: 100_000,
+      abrEwmaDefaultEstimate: preferFastStart ? 500_000 : 100_000,
       abrBandWidthFactor: config.abrSafetyFactor,
       abrBandWidthUpFactor: config.abrUpgradeSafetyFactor,
-      startFragPrefetch: false,
-      backBufferLength: 15,
+      // Prefetch first fragment while parsing playlist — cuts TTFV on good networks.
+      startFragPrefetch: true,
+      backBufferLength: preferFastStart ? 10 : 15,
       capLevelToPlayerSize: true,
       abrEwmaFastLive: 3.0,
       abrEwmaSlowLive: 9.0,
-      testBandwidth: true,
+      // Bandwidth probe delays first frame on mobile; estimator uses real frags instead.
+      testBandwidth: !preferFastStart,
       maxBufferHole: 0.5,
       ...createHlsNetworkingConfig(),
     });
@@ -100,7 +105,11 @@ export class HLSEngine implements PlaybackEngine {
         height: level.height ?? 0,
       }));
 
-      const coldStartLevel = this.abrController.selectColdStartLevel(levels);
+      // Keep startLevel at 0 for the first fragment (fast TTFV), then ABR takes over.
+      const coldStartLevel =
+        config.coldStartMaxLevel <= 0
+          ? 0
+          : this.abrController.selectColdStartLevel(levels);
       this.hls.startLevel = coldStartLevel;
       this.hls.nextLevel = coldStartLevel;
       this.coldStartDone = false;
