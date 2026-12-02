@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   HiOutlineArrowLeft,
-  HiOutlineArrowRight,
   HiOutlineFastForward,
   HiOutlineMenuAlt3,
   HiOutlineRewind,
@@ -146,6 +145,7 @@ function PlayerShellComponent({
   const subtitleFontColor = usePlayerStore((s) => s.subtitleFontColor);
   const subtitleBackground = usePlayerStore((s) => s.subtitleBackground);
   const [episodePanelOpen, setEpisodePanelOpen] = useState(false);
+  const [episodeOpenSignal, setEpisodeOpenSignal] = useState(0);
   const autoplayCountdown = usePlayerStore((s) => s.autoplayCountdown);
   const showSkipIntro = usePlayerStore((s) => s.showSkipIntro);
   const showSkipRecap = usePlayerStore((s) => s.showSkipRecap);
@@ -645,6 +645,7 @@ function PlayerShellComponent({
               }
               onRevealControls={revealControls}
               onOpenChange={setEpisodePanelOpen}
+              openSignal={episodeOpenSignal}
               onSelect={(season, episode) => onEpisodeSelect?.(season, episode)}
             />
           ) : null}
@@ -656,28 +657,34 @@ function PlayerShellComponent({
           >
             {immersive ? (
               <div
-                className={`flex items-start justify-between gap-3 ${
+                className={`flex items-center justify-between gap-3 ${
                   controlsInteractive ? "pointer-events-auto" : ""
                 }`}
-                dir="rtl"
               >
-                {media.title && !seriesContext ? (
-                  <p className="max-w-md truncate text-right text-sm font-bold text-white/90">
+                {backHref ? (
+                  <button
+                    type="button"
+                    onClick={handleBack}
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-black/40 px-3 text-sm text-white transition hover:bg-black/55 [@media(orientation:landscape)_and_(max-height:500px)]:h-9"
+                    aria-label="بازگشت"
+                  >
+                    <HiOutlineArrowLeft className="h-5 w-5" />
+                    <span>بازگشت</span>
+                  </button>
+                ) : (
+                  <div />
+                )}
+                {seriesContext ? (
+                  <p className="truncate text-sm font-semibold text-white/90">
+                    قسمت {seriesContext.currentEpisode.toLocaleString("fa-IR")}
+                  </p>
+                ) : media.title ? (
+                  <p className="max-w-md truncate text-sm font-bold text-white/90">
                     {media.title}
                   </p>
                 ) : (
                   <div />
                 )}
-                {backHref ? (
-                  <button
-                    type="button"
-                    onClick={handleBack}
-                    className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white transition hover:bg-black/55"
-                    aria-label="بازگشت"
-                  >
-                    <HiOutlineArrowRight className="h-5 w-5 rotate-180" />
-                  </button>
-                ) : null}
               </div>
             ) : (
               <div
@@ -773,6 +780,14 @@ function PlayerShellComponent({
                 }
                 onPrevEpisode={
                   seriesContext?.prevEpisode ? goPrevEpisode : undefined
+                }
+                onOpenEpisodes={
+                  seriesContext
+                    ? () => {
+                        revealControls();
+                        setEpisodeOpenSignal((value) => value + 1);
+                      }
+                    : undefined
                 }
                 canUsePiP={canUsePiP}
                 hasSeriesNav={Boolean(seriesContext)}

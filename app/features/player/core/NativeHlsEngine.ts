@@ -38,6 +38,9 @@ export class NativeHlsEngine implements PlaybackEngine {
   private manualQuality = -1;
   private levelsAbort: AbortController | null = null;
   private levelsLoadToken = 0;
+  private lockedMasterUrl: string | null = null;
+  private qualitySwitchToken = 0;
+  private qualitySwitching = false;
 
   constructor(private readonly options: EngineOptions) {}
 
@@ -61,6 +64,7 @@ export class NativeHlsEngine implements PlaybackEngine {
     this.manualQuality = -1;
     this.levels = [];
     this.variantUrls = [];
+    this.qualitySwitching = false;
 
     const caps = detectDeviceCapabilities({ video });
     const mimeType = this.getManifestMimeType(caps.family);
@@ -126,6 +130,8 @@ export class NativeHlsEngine implements PlaybackEngine {
     this.levelsAbort?.abort();
     this.levelsAbort = null;
     this.levelsLoadToken += 1;
+    this.qualitySwitchToken += 1;
+    this.revokeLockedMaster();
     this.removeSubtitle();
 
     if (this.video) {
@@ -148,6 +154,7 @@ export class NativeHlsEngine implements PlaybackEngine {
     this.levels = [];
     this.variantUrls = [];
     this.manualQuality = -1;
+    this.qualitySwitching = false;
   }
 
   getLevels(): EngineLevel[] {
@@ -200,54 +207,119 @@ export class NativeHlsEngine implements PlaybackEngine {
     return this.levels.length > 0 ? "Native ABR" : "";
   }
 
+  /**
+   * Lock quality via a one-variant master blob (keeps Safari happy) instead of
+   * pointing <video> at a media playlist — that path caused play/pause thrash.
+   */
   setQuality(levelIndex: number): void {
     if (!this.video || !this.masterSrc) {
       return;
     }
 
-    const nextSrc =
-      levelIndex < 0
-        ? this.masterSrc
-        : this.variantUrls[levelIndex] ?? this.masterSrc;
-
-    if (!nextSrc) {
+    const normalized = levelIndex < 0 ? -1 : levelIndex;
+    if (normalized === this.manualQuality && !this.qualitySwitching) {
       return;
     }
 
-    const current = this.video.currentSrc || this.video.src;
-    if (current === nextSrc && this.manualQuality === levelIndex) {
+    if (normalized >= 0 && !this.variantUrls[normalized]) {
       return;
     }
 
-    const resumeAt = this.video.currentTime;
+    const resumeAt = Number.isFinite(this.video.currentTime)
+      ? this.video.currentTime
+      : 0;
     const wasPlaying = !this.video.paused;
-    this.manualQuality = levelIndex < 0 ? -1 : levelIndex;
+    const token = ++this.qualitySwitchToken;
+    this.qualitySwitching = true;
+    this.manualQuality = normalized;
 
+    let nextSrc = this.masterSrc;
+    if (normalized < 0) {
+      this.revokeLockedMaster();
+    } else {
+      nextSrc = this.createLockedMasterUrl(normalized) || this.masterSrc;
+    }
+
+    this.video.pause();
     this.video.src = nextSrc;
     this.video.load();
 
-    const restore = () => {
-      if (!this.video) {
+    let resumed = false;
+
+    const finish = () => {
+      if (token !== this.qualitySwitchToken || !this.video) {
         return;
       }
-      if (Number.isFinite(resumeAt) && resumeAt > 0) {
-        try {
-          this.video.currentTime = resumeAt;
-        } catch {
-          // Ignore seek races while metadata loads.
-        }
-      }
-      if (wasPlaying) {
-        void this.video.play().catch(() => undefined);
-      }
+
+      this.qualitySwitching = false;
       this.options.eventBus.emit("levelSwitched", { level: this.manualQuality });
     };
 
-    this.video.addEventListener("loadedmetadata", restore, { once: true });
+    const resumePlayback = () => {
+      if (resumed || token !== this.qualitySwitchToken || !this.video) {
+        return;
+      }
+      resumed = true;
+
+      // Unlock FSM before seek/play so pause/playing events aren't dropped.
+      this.qualitySwitching = false;
+
+      const start = () => {
+        if (token !== this.qualitySwitchToken || !this.video) {
+          return;
+        }
+        if (wasPlaying) {
+          void this.video.play().finally(finish);
+        } else {
+          finish();
+        }
+      };
+
+      if (resumeAt > 0.35) {
+        const onSeeked = () => {
+          this.video?.removeEventListener("seeked", onSeeked);
+          start();
+        };
+        this.video.addEventListener("seeked", onSeeked);
+        try {
+          this.video.currentTime = resumeAt;
+        } catch {
+          start();
+          return;
+        }
+        window.setTimeout(() => {
+          if (token === this.qualitySwitchToken) {
+            this.video?.removeEventListener("seeked", onSeeked);
+            start();
+          }
+        }, 1200);
+        return;
+      }
+
+      start();
+    };
+
+    const onCanPlay = () => {
+      this.video?.removeEventListener("canplay", onCanPlay);
+      this.video?.removeEventListener("loadeddata", onCanPlay);
+      resumePlayback();
+    };
+
+    this.video.addEventListener("canplay", onCanPlay);
+    this.video.addEventListener("loadeddata", onCanPlay);
+    window.setTimeout(() => {
+      if (token === this.qualitySwitchToken && !resumed) {
+        onCanPlay();
+      }
+    }, 2500);
   }
 
   getManualQuality(): number {
     return this.manualQuality;
+  }
+
+  isSwitchingQuality(): boolean {
+    return this.qualitySwitching;
   }
 
   syncQualityAfterSeek(): void {}
@@ -313,7 +385,7 @@ export class NativeHlsEngine implements PlaybackEngine {
 
     const src =
       this.manualQuality >= 0
-        ? this.variantUrls[this.manualQuality] || this.masterSrc || this.video.src
+        ? this.lockedMasterUrl || this.masterSrc || this.video.src
         : this.masterSrc || this.video.src;
     if (!src) {
       return;
@@ -343,6 +415,52 @@ export class NativeHlsEngine implements PlaybackEngine {
     return true;
   }
 
+  private createLockedMasterUrl(variantIndex: number): string | null {
+    const variantUrl = this.variantUrls[variantIndex];
+    const level = this.levels[variantIndex];
+    if (!variantUrl || !level) {
+      return null;
+    }
+
+    // Blob masters cannot resolve site-relative /content2 paths — absolutize.
+    let absoluteVariant = variantUrl;
+    try {
+      absoluteVariant = new URL(
+        variantUrl,
+        typeof window !== "undefined" ? window.location.href : variantUrl,
+      ).toString();
+    } catch {
+      absoluteVariant = variantUrl;
+    }
+
+    const bandwidth = Math.max(1, Math.round(level.bitrate || 1));
+    const resolution =
+      level.width > 0 && level.height > 0
+        ? `,RESOLUTION=${level.width}x${level.height}`
+        : "";
+    const body = [
+      "#EXTM3U",
+      "#EXT-X-VERSION:3",
+      `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth}${resolution}`,
+      absoluteVariant,
+      "",
+    ].join("\n");
+
+    this.revokeLockedMaster();
+    const blob = new Blob([body], {
+      type: "application/vnd.apple.mpegurl",
+    });
+    this.lockedMasterUrl = URL.createObjectURL(blob);
+    return this.lockedMasterUrl;
+  }
+
+  private revokeLockedMaster(): void {
+    if (this.lockedMasterUrl) {
+      URL.revokeObjectURL(this.lockedMasterUrl);
+      this.lockedMasterUrl = null;
+    }
+  }
+
   private async loadMasterLevels(src: string): Promise<void> {
     if (!isHlsManifestUrl(src)) {
       return;
@@ -358,7 +476,9 @@ export class NativeHlsEngine implements PlaybackEngine {
         src,
         applyPlaybackFetchInit(src, {
           method: "GET",
-          headers: { Accept: "application/vnd.apple.mpegurl,application/x-mpegURL,*/*" },
+          headers: {
+            Accept: "application/vnd.apple.mpegurl,application/x-mpegURL,*/*",
+          },
           signal: controller.signal,
           cache: "no-store",
         }),
@@ -394,7 +514,6 @@ export class NativeHlsEngine implements PlaybackEngine {
       if ((error as { name?: string } | null)?.name === "AbortError") {
         return;
       }
-      // Level discovery is best-effort; native ABR still works without it.
     }
   }
 

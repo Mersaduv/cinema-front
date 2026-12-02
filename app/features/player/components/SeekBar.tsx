@@ -14,6 +14,8 @@ type SeekBarProps = {
   onSeekPreview?: (time: number) => void;
   onDragStart?: () => void;
   onDragEnd?: () => void;
+  /** Tighter track + hide helper copy (phone landscape chrome). */
+  compact?: boolean;
 };
 
 function SeekBarComponent({
@@ -21,6 +23,7 @@ function SeekBarComponent({
   onSeekPreview,
   onDragStart,
   onDragEnd,
+  compact = false,
 }: SeekBarProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const duration = usePlayerStore((s) => s.duration);
@@ -162,7 +165,11 @@ function SeekBarComponent({
         }}
         onMouseLeave={() => setHoverPosition(null)}
         className={`relative touch-none cursor-pointer rounded-full bg-[#3a3a3a] transition-all duration-150 ${
-          isDragging ? "h-3.5" : "h-2.5 group-hover:h-3 md:h-1.5 md:group-hover:h-2.5"
+          isDragging
+            ? "h-3.5"
+            : compact
+              ? "h-1.5 group-hover:h-2"
+              : "h-2.5 group-hover:h-3 md:h-1.5 md:group-hover:h-2.5"
         }`}
       >
         <div
@@ -205,7 +212,7 @@ function SeekBarComponent({
         ) : null}
       </div>
 
-      {isTrackBuffering ? (
+      {isTrackBuffering && !compact ? (
         <p className="mt-1.5 text-center text-[11px] font-medium text-white/55">
           در حال آماده‌سازی پخش…
         </p>

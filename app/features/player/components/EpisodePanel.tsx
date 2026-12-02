@@ -29,6 +29,10 @@ type EpisodePanelProps = {
   /** Keep chrome / panel usable while the sheet is open. */
   controlsVisible: boolean;
   onRevealControls?: () => void;
+  /** Increment to open the sheet from the control bar. */
+  openSignal?: number;
+  /** Hide the floating top-right trigger (icon lives in ControlBar). */
+  hideFloatingTrigger?: boolean;
 };
 
 function mapRestSeasons(seasons: PublicSeriesSeason[]): SeasonSummary[] {
@@ -78,6 +82,8 @@ function EpisodePanelComponent({
   onOpenChange,
   controlsVisible,
   onRevealControls,
+  openSignal = 0,
+  hideFloatingTrigger = false,
 }: EpisodePanelProps) {
   const isTvCompat = useIsTvCompat();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -115,6 +121,14 @@ function EpisodePanelComponent({
     },
     [onOpenChange, onRevealControls],
   );
+
+  useEffect(() => {
+    if (!openSignal) {
+      return;
+    }
+    setLoadRequested(true);
+    setOpen(true);
+  }, [openSignal, setOpen]);
 
   // Do not force-close on chrome auto-hide — that raced and left the UI stuck.
   // Only hide the trigger affordance; the open sheet stays until explicit close.
@@ -340,26 +354,28 @@ function EpisodePanelComponent({
 
   return (
     <>
-      <div
-        className={`absolute top-4 right-4 z-40 ${
-          showTrigger ? "pointer-events-auto" : "pointer-events-none opacity-0"
-        }`}
-        dir="rtl"
-      >
-        <button
-          type="button"
-          data-player-controls
-          data-tv-focusable={isTvCompat ? true : undefined}
-          onClick={handleToggle}
-          aria-label={isOpen ? "بستن لیست قسمت‌ها" : "لیست قسمت‌ها"}
-          aria-expanded={isOpen}
-          className={`inline-flex h-11 w-11 items-center justify-center rounded-lg text-white transition ${
-            isTvCompat ? TV_FOCUS_RING_CLASS : ""
-          } ${isOpen ? "bg-white/15" : "bg-black/35 hover:bg-black/50"}`}
+      {!hideFloatingTrigger ? (
+        <div
+          className={`absolute top-4 right-4 z-40 [@media(orientation:landscape)_and_(max-height:500px)]:hidden ${
+            showTrigger ? "pointer-events-auto" : "pointer-events-none opacity-0"
+          }`}
+          dir="rtl"
         >
-          <HiOutlineMenuAlt2 className="h-6 w-6" />
-        </button>
-      </div>
+          <button
+            type="button"
+            data-player-controls
+            data-tv-focusable={isTvCompat ? true : undefined}
+            onClick={handleToggle}
+            aria-label={isOpen ? "بستن لیست قسمت‌ها" : "لیست قسمت‌ها"}
+            aria-expanded={isOpen}
+            className={`inline-flex h-11 w-11 items-center justify-center rounded-lg text-white transition ${
+              isTvCompat ? TV_FOCUS_RING_CLASS : ""
+            } ${isOpen ? "bg-white/15" : "bg-black/35 hover:bg-black/50"}`}
+          >
+            <HiOutlineMenuAlt2 className="h-6 w-6" />
+          </button>
+        </div>
+      ) : null}
 
       {mounted && sheet ? createPortal(sheet, document.body) : null}
     </>

@@ -10,6 +10,8 @@ type PlayerMenuProps = {
   title: string;
   isOpen: boolean;
   triggerLabel: string;
+  /** When set, replaces the text label (use with aria via triggerLabel). */
+  triggerContent?: ReactNode;
   triggerClassName?: string;
   onOpen: () => void;
   onClose: () => void;
@@ -47,6 +49,7 @@ export function PlayerMenu({
   title,
   isOpen,
   triggerLabel,
+  triggerContent,
   triggerClassName,
   onOpen,
   onClose,
@@ -193,6 +196,7 @@ export function PlayerMenu({
             onOpen();
           }
         }}
+        aria-label={triggerLabel}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
         className={
@@ -200,7 +204,7 @@ export function PlayerMenu({
           "inline-flex h-11 items-center justify-center rounded-full border border-white/10 bg-black/35 px-4 text-sm text-white transition hover:border-white/20 hover:bg-black/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8]"
         }
       >
-        {triggerLabel}
+        {triggerContent ?? triggerLabel}
       </button>
       {isOpen
         ? useSheet && mounted

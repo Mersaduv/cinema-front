@@ -686,17 +686,28 @@ export class PlayerController {
     };
 
     const onPause = () => {
+      // Native quality lock reloads <video> with an intentional pause — skip FSM thrash.
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
       this.transition("pause");
       void this.sync.audio.syncPlayState();
       this.emitSnapshot();
     };
 
     const onWaiting = () => {
+      // Native quality switches reload the element — ignore transient waits.
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
       this.transition("bufferStart");
       this.emitSnapshot();
     };
 
     const onPlaying = () => {
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
       this.transition("bufferEnd");
       this.recoveryPhase = "none";
       this.recoveryAttempt = 0;
@@ -729,11 +740,17 @@ export class PlayerController {
     };
 
     const onSeeking = () => {
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
       this.transition("seekStart");
       this.emitSnapshot();
     };
 
     const onSeeked = () => {
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
       this.transition("seekEnd");
       // MP4 seeks into unbuffered regions often skip a reliable `waiting` event.
       if (
