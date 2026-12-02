@@ -434,10 +434,10 @@ export class NativeHlsEngine implements PlaybackEngine {
     }
 
     const bandwidth = Math.max(1, Math.round(level.bitrate || 1));
+    const width = level.width ?? 0;
+    const height = level.height ?? 0;
     const resolution =
-      level.width > 0 && level.height > 0
-        ? `,RESOLUTION=${level.width}x${level.height}`
-        : "";
+      width > 0 && height > 0 ? `,RESOLUTION=${width}x${height}` : "";
     const body = [
       "#EXTM3U",
       "#EXT-X-VERSION:3",
