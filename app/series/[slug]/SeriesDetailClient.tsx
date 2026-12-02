@@ -15,8 +15,8 @@ import {
 } from "../../lib/reviews";
 import { seriesService, type PublicSeries } from "../../lib/series";
 import {
-  fetchSeriesPlaybackBootstrap,
-  prefetchPlaybackManifest,
+  prefetchPlayerBundle,
+  preloadSeriesBootstrap,
 } from "../../lib/watch-bootstrap";
 import { useSeriesEpisodes } from "../../lib/useSeriesEpisodes";
 
@@ -75,38 +75,14 @@ export default function SeriesDetailClient({
     link.href = `/watch/${initialSeries.slug}?${params.toString()}`;
     document.head.appendChild(link);
 
-    // Immediate player-bundle warmup — Watch is often tapped within the first second.
-    void import("../../components/player/HlsVideoPlayer").catch(() => {
-      // Stale chunk after rebuild — ignore; watch page will load fresh assets.
+    // Warm player + first-episode playback before tap — critical on ~1Mbps.
+    prefetchPlayerBundle();
+    void preloadSeriesBootstrap(initialSeries.slug, 1, 1).catch(() => {
+      // Auth / missing playback — ignore on detail.
     });
 
     return () => {
       link.remove();
-    };
-  }, [initialSeries.slug]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    void fetchSeriesPlaybackBootstrap(initialSeries.slug, 1, 1)
-      .then((playback) => {
-        if (cancelled) {
-          return;
-        }
-
-        const manifestUrl =
-          playback.hls_url?.trim() ||
-          playback.progressive_url?.trim() ||
-          playback.video_url?.trim() ||
-          null;
-        prefetchPlaybackManifest(manifestUrl);
-      })
-      .catch(() => {
-        // Playback may require auth — ignore prefetch errors on detail page.
-      });
-
-    return () => {
-      cancelled = true;
     };
   }, [initialSeries.slug]);
 

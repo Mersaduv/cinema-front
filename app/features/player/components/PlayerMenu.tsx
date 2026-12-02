@@ -37,7 +37,7 @@ export function PlayerMenu({
     }
 
     const handler = (event: KeyboardEvent) => {
-      if (isBackKey(event)) {
+      if (isBackKey(event, { tvRemote: true })) {
         event.preventDefault();
         event.stopPropagation();
         onClose();

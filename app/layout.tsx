@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import Script from "next/script";
 import { Suspense } from "react";
@@ -80,6 +80,12 @@ export const metadata: Metadata = {
   description: "پلتفرم نمایش و مدیریت فیلم و سریال",
 };
 
+/** Declares a first-party dark theme so Samsung Internet skips Force-Dark remaps (yellow→orange). */
+export const viewport: Viewport = {
+  colorScheme: "dark",
+  themeColor: "#05070b",
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -88,6 +94,9 @@ export default function RootLayout({
   return (
     <html lang="fa" dir="rtl" data-scroll-behavior="smooth">
       <head>
+        {/* `only dark` is stronger than viewport.colorScheme for Chromium/Samsung force-dark. */}
+        <meta name="color-scheme" content="only dark" />
+        <meta name="supported-color-schemes" content="dark" />
         <ResourceHints />
         <Script
           id="browser-compat-polyfills"

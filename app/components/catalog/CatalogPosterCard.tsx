@@ -126,7 +126,7 @@ export default function CatalogPosterCard({
         <span
           className={`absolute bottom-2 right-2 z-10 ${posterMetaText} gap-1 transition duration-300 group-hover:opacity-0 group-focus-within:opacity-0 ${TV_CARD_FOCUS_CLASS}`}
         >
-          <span className="rounded-[3px] bg-[#f5c518] px-1.5 pb-[1px] pt-[3px] text-[9px] font-black leading-none tracking-tight text-black">
+          <span className="brand-accent-fill rounded-[3px] px-1.5 pb-[1px] pt-[3px] text-[9px] font-black leading-none tracking-tight">
             IMDb
           </span>
           <span>{rating}</span>

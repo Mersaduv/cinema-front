@@ -8,7 +8,7 @@ const TEAL = "#2d615a";
 const footerNavLinks = [
   { label: "درباره سینما", href: "https://ariyabod.af/", external: true },
   { label: "سوالات متداول", href: "https://ariyabod.af/", external: true },
-  { label: "اپلیکیشن‌ها", href: "http://app.ariyabod.af", external: true },
+  { label: "اپلیکیشن‌ها", href: "https://app.ariyabod.af", external: true },
   { label: "شرایط و قوانین", href: "https://ariyabod.af/", external: true },
   { label: "  پشتیبانی", href: "https://t.me/ariyabodisp", external: true },
 ];
@@ -115,7 +115,7 @@ function StoreBadge({
 function AppStoreBadge() {
   return (
     <StoreBadge
-      href="http://app.ariyabod.af"
+      href="https://app.ariyabod.af"
       ariaLabel="دانلود از App Store"
       logoSrc="/images/store-apple.svg"
       logoAlt="Apple"
@@ -128,7 +128,7 @@ function AppStoreBadge() {
 function GooglePlayBadge() {
   return (
     <StoreBadge
-      href="http://app.ariyabod.af"
+      href="https://app.ariyabod.af"
       ariaLabel="دانلود از Google Play"
       logoSrc="/images/google-play-1.png"
       logoAlt="Google Play"
@@ -172,7 +172,7 @@ function FooterContent() {
         <div className="py-8 md:py-10">
           <div className="flex flex-col gap-5 rounded-[28px] border border-white/10 bg-[#11161c] p-5 md:flex-row md:items-center md:justify-between md:px-7 md:py-6">
             <a
-              href="http://app.ariyabod.af"
+              href="https://app.ariyabod.af"
               target="_blank"
               rel="noopener noreferrer"
               className="group flex items-center gap-5 transition"

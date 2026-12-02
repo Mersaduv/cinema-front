@@ -11,12 +11,13 @@ import type {
   WatchMediaInfo,
 } from "../../features/player/types/player.types";
 import type { DrmConfig } from "../../features/player/types/playback.types";
-import { PlayerSkeleton } from "../../features/player/components/PlayerSkeleton";
+import WatchOpeningShell from "../../components/watch/WatchOpeningShell";
 import { WatchAuthGate } from "../../components/WatchAuthGate";
 import {
   prefetchPlaybackManifest,
   prefetchPlayerBundle,
 } from "../../lib/watch-bootstrap";
+import { clearWatchHandoff } from "../../lib/watch-handoff";
 import TvPolyfills from "./TvPolyfills";
 import { useWatchData } from "./hooks/useWatchData";
 
@@ -24,7 +25,7 @@ const HlsVideoPlayer = dynamic(
   () => import("../../components/player/HlsVideoPlayer"),
   {
     ssr: false,
-    loading: () => <PlayerSkeleton />,
+    loading: () => <WatchOpeningShell />,
   },
 );
 
@@ -186,6 +187,13 @@ const WatchPageInner = memo(function WatchPageInner() {
     prefetchPlaybackManifest(activeHlsUrl || activeProgressiveUrl);
   }, [activeHlsUrl, activeProgressiveUrl]);
 
+  // Once we have a playable source, handoff chrome is no longer needed.
+  useEffect(() => {
+    if (activeHasSource) {
+      clearWatchHandoff();
+    }
+  }, [activeHasSource]);
+
   useEffect(() => {
     const meta = document.querySelector('meta[name="viewport"]');
     const previous = meta?.getAttribute("content") ?? null;
@@ -233,7 +241,13 @@ const WatchPageInner = memo(function WatchPageInner() {
   }
 
   if (showInitialSkeleton) {
-    return <PlayerSkeleton />;
+    return (
+      <WatchOpeningShell
+        slug={slug}
+        title={knownTitle}
+        poster={knownPoster}
+      />
+    );
   }
 
   if (isSeriesPlayback && activeHasSource) {

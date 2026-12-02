@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -349,6 +348,13 @@ function PlayerShellComponent({
       tracker.pause();
     }
 
+    // Prefer history.back() so browser Back and in-player Back share one stack.
+    // Pushing backHref polluted history (Watch ↔ Detail loop), worst on Firefox.
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      router.back();
+      return;
+    }
+
     if (backHref) {
       router.push(backHref);
     } else {
@@ -380,6 +386,7 @@ function PlayerShellComponent({
       volume,
       controlsVisible: showControls,
       menuOpen: openMenu !== null,
+      tvRemote: isTv,
     },
     controlsEnabled,
   );
@@ -562,7 +569,7 @@ function PlayerShellComponent({
           ) : null}
 
           {showBufferingOverlay ? (
-            <LoadingOverlay elevated={prepareOnlyUi} />
+            <LoadingOverlay elevated={prepareOnlyUi} title={media.title} />
           ) : null}
 
           {seekFeedback ? (
@@ -638,13 +645,14 @@ function PlayerShellComponent({
                   <div />
                 )}
                 {backHref ? (
-                  <Link
-                    href={backHref}
+                  <button
+                    type="button"
+                    onClick={handleBack}
                     className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white transition hover:bg-black/55"
                     aria-label="بازگشت"
                   >
                     <HiOutlineArrowRight className="h-5 w-5 rotate-180" />
-                  </Link>
+                  </button>
                 ) : null}
               </div>
             ) : (
@@ -663,12 +671,14 @@ function PlayerShellComponent({
                     {media.title || "پخش"}
                   </h2>
                   {backHref ? (
-                    <Link
-                      href={backHref}
+                    <button
+                      type="button"
+                      onClick={handleBack}
                       className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-black/35 text-white"
+                      aria-label="بازگشت"
                     >
                       <HiOutlineArrowLeft className="h-5 w-5" />
-                    </Link>
+                    </button>
                   ) : null}
                 </div>
               </div>

@@ -2,9 +2,15 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  HiArrowDown,
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
   HiMiniChatBubbleLeftRight,
   HiMiniPlay,
   HiMiniStar,
@@ -64,6 +70,8 @@ import {
   TV_FOCUS_RING_CLASS,
 } from "../../lib/tv/focus";
 import { ProgressTracker } from "../../features/player/services/ProgressTracker";
+import { navigateToWatch } from "../../lib/navigation/history";
+import { warmupWatchSession } from "../../lib/watch-bootstrap";
 
 function seasonRowKey(season: Pick<PublicSeriesSeason, "id" | "season_number">): string {
   return season.id > 0 ? String(season.id) : `season-${season.season_number}`;
@@ -220,6 +228,8 @@ export default function ContentDetailPage({
   const [saveToast, setSaveToast] = useState<{ message: string; saved: boolean } | null>(
     null,
   );
+  const [playNavigating, setPlayNavigating] = useState(false);
+  const playNavigatingRef = useRef(false);
   const episodesFetchedRef = useRef(false);
 
   useEffect(() => {
@@ -252,13 +262,56 @@ export default function ContentDetailPage({
     }
   };
 
+  const watchNavCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(
+    () => () => {
+      watchNavCleanupRef.current?.();
+      watchNavCleanupRef.current = null;
+    },
+    [],
+  );
+
+  const beginWatchNavigation = useCallback(
+    (
+      href: string,
+      meta?: { title?: string; poster?: string | null },
+    ) => {
+      if (!href || href.startsWith("#") || playNavigatingRef.current) {
+        return;
+      }
+
+      playNavigatingRef.current = true;
+      setPlayNavigating(true);
+      handlePlayNavigate();
+
+      warmupWatchSession({
+        href,
+        title: meta?.title,
+        poster: meta?.poster ?? null,
+        handoff: true,
+      });
+
+      watchNavCleanupRef.current?.();
+      // Soft push + replace fallback — never assign (avoids duplicate /watch history).
+      watchNavCleanupRef.current = navigateToWatch(href, (target) => {
+        startTransition(() => {
+          router.push(target, { scroll: false });
+        });
+      });
+    },
+    [pathname, router],
+  );
+
   const navigateToEpisode = (episode: PublicSeriesEpisode) => {
     if (!episodeIsPlayable(episode) || !series?.slug) {
       return;
     }
 
-    handlePlayNavigate();
-    router.push(episodeWatchHref(series.slug, episode));
+    beginWatchNavigation(episodeWatchHref(series.slug, episode), {
+      title: series.title,
+      poster: series.poster_url ?? series.poster_image?.src ?? null,
+    });
   };
 
   const handleEpisodeCardKeyDown = (
@@ -535,6 +588,14 @@ export default function ContentDetailPage({
         ? episodeWatchHref(series.slug, firstPlayableEpisode)
         : "#details-tabs";
 
+  const watchHandoffMeta = {
+    title: title || undefined,
+    poster:
+      backdropResolved.src ||
+      posterResolved.src ||
+      null,
+  };
+
   const handlePrimaryPlayClick = (
     event: React.MouseEvent<HTMLAnchorElement>,
   ) => {
@@ -544,7 +605,24 @@ export default function ContentDetailPage({
       return;
     }
 
-    handlePlayNavigate();
+    event.preventDefault();
+    beginWatchNavigation(primaryWatchHref, watchHandoffMeta);
+  };
+
+  const handlePrimaryPlayPointerDown = () => {
+    if (kind === "series" && !firstPlayableEpisode) {
+      return;
+    }
+    // Warm JS + playback API while the finger is still down — critical on ~1Mbps.
+    if (primaryWatchHref && !primaryWatchHref.startsWith("#")) {
+      warmupWatchSession({
+        href: primaryWatchHref,
+        title: watchHandoffMeta.title,
+        poster: watchHandoffMeta.poster,
+        handoff: false,
+      });
+      void router.prefetch(primaryWatchHref);
+    }
   };
 
   const durationLabel =
@@ -808,15 +886,30 @@ export default function ContentDetailPage({
                   href={primaryWatchHref}
                   prefetch={Boolean(firstPlayableEpisode) || kind === "movie"}
                   data-tv-focusable
+                  aria-busy={playNavigating}
+                  aria-disabled={playNavigating}
+                  onPointerDown={handlePrimaryPlayPointerDown}
                   onClick={handlePrimaryPlayClick}
-                  className={`inline-flex items-center gap-3 rounded-2xl bg-[#f5c518] px-8 py-4 text-lg font-black text-[#12100a] shadow-[0_24px_50px_rgba(245,197,24,0.22)] transition hover:bg-[#e8bb0d] ${TV_FOCUS_RING_CLASS}`}
+                  className={`brand-accent-fill inline-flex min-w-[11.5rem] items-center justify-center gap-3 rounded-2xl px-8 py-4 text-lg font-black shadow-[0_24px_50px_rgba(245,197,24,0.22)] transition ${playNavigating ? "pointer-events-none opacity-90" : ""} ${TV_FOCUS_RING_CLASS}`}
                 >
-                  {kind === "series"
-                    ? firstPlayableEpisode
-                      ? "تماشای قسمت"
-                      : "مشاهده قسمت‌ها"
-                    : "تماشا کنید"}
-                  <HiMiniPlay className="h-6 w-6" />
+                  {playNavigating ? (
+                    <>
+                      <span
+                        className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-[#12100a]/25 border-t-[#12100a]"
+                        aria-hidden
+                      />
+                      <span>در حال باز شدن…</span>
+                    </>
+                  ) : (
+                    <>
+                      {kind === "series"
+                        ? firstPlayableEpisode
+                          ? "تماشای قسمت"
+                          : "مشاهده قسمت‌ها"
+                        : "تماشا کنید"}
+                      <HiMiniPlay className="h-6 w-6" />
+                    </>
+                  )}
                 </Link>
 
                 {kind === "movie" &&
@@ -829,13 +922,6 @@ export default function ContentDetailPage({
             </div>
           </div>
 
-          <a
-            href="#details-tabs"
-            className="absolute bottom-10 left-1/2 inline-flex -translate-x-1/2 items-center justify-center rounded-full border border-white/10 bg-black/35 p-3 text-white/80 backdrop-blur transition hover:text-white"
-            aria-label="رفتن به جزئیات"
-          >
-            <HiArrowDown className="h-5 w-5" />
-          </a>
         </div>
       </section>
 
@@ -860,7 +946,7 @@ export default function ContentDetailPage({
         id="details-tabs"
         className="relative z-20 w-full pb-20 pt-8"
       >
-        <div className="sticky top-[126px] z-30 border-b border-white/10 bg-[#05070b]/95 backdrop-blur-xl xl:top-[92px]">
+        <div className="sticky z-30 border-b border-white/10 bg-[#05070b]/95 backdrop-blur-xl top-[var(--site-header-height,4.5rem)]">
           <div className="mx-auto w-full max-w-[1820px] px-4 md:px-7">
             <div
               className="flex flex-wrap items-center gap-6 overflow-x-auto py-5 text-sm md:text-base"
@@ -1021,15 +1107,14 @@ export default function ContentDetailPage({
                                 <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
                               </div>
                               {episodeIsPlayable(episode) ? (
-                                <Link
-                                  href={episodeWatchHref(series.slug, episode)}
-                                  data-tv-focusable
-                                  className={`absolute inset-0 z-10 flex items-center justify-center opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 ${TV_CARD_FOCUS_CLASS}`}
+                                <span
+                                  aria-hidden
+                                  className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 ${TV_CARD_FOCUS_CLASS}`}
                                 >
-                                  <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#f5c518] text-[#12100a] shadow-lg">
+                                  <span className="brand-accent-fill inline-flex h-12 w-12 items-center justify-center rounded-full shadow-lg">
                                     <HiMiniPlay className="h-5 w-5" />
                                   </span>
-                                </Link>
+                                </span>
                               ) : null}
                               <div className="pointer-events-none absolute bottom-2 right-2 z-20 flex gap-1.5">
                                 {episodeHasSubtitle(episode) ? (
@@ -1062,15 +1147,18 @@ export default function ContentDetailPage({
                               ) : null}
                               <div className="flex items-center justify-between gap-2 pt-1">
                                 {episodeIsPlayable(episode) ? (
-                                  <Link
-                                    href={episodeWatchHref(series.slug, episode)}
+                                  <button
+                                    type="button"
                                     data-tv-focusable
-                                    onClick={handlePlayNavigate}
-                                    className={`inline-flex items-center gap-1.5 rounded-xl bg-[#f5c518] px-4 py-2 text-xs font-bold text-[#12100a] transition hover:bg-[#e8bb0d] ${TV_FOCUS_RING_CLASS}`}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      navigateToEpisode(episode);
+                                    }}
+                                    className={`brand-accent-fill inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${TV_FOCUS_RING_CLASS}`}
                                   >
                                     <HiMiniPlay className="h-3.5 w-3.5" />
                                     پخش
-                                  </Link>
+                                  </button>
                                 ) : (
                                   <span className="rounded-xl border border-white/10 px-4 py-2 text-xs text-white/40">
                                     به زودی
@@ -1078,10 +1166,12 @@ export default function ContentDetailPage({
                                 )}
                                 {episode.download_links &&
                                   Object.keys(episode.download_links).length > 0 ? (
-                                  <EpisodeDownloadMenu
-                                    downloadLinks={episode.download_links}
-                                    align="right"
-                                  />
+                                  <div onClick={(event) => event.stopPropagation()}>
+                                    <EpisodeDownloadMenu
+                                      downloadLinks={episode.download_links}
+                                      align="right"
+                                    />
+                                  </div>
                                 ) : null}
                               </div>
                             </div>
@@ -1167,16 +1257,21 @@ export default function ContentDetailPage({
                                 <>
                                   {episode.download_links &&
                                     Object.keys(episode.download_links).length > 0 ? (
-                                    <EpisodeDownloadMenu downloadLinks={episode.download_links} />
+                                    <div onClick={(event) => event.stopPropagation()}>
+                                      <EpisodeDownloadMenu downloadLinks={episode.download_links} />
+                                    </div>
                                   ) : null}
-                                  <Link
-                                    href={episodeWatchHref(series.slug, episode)}
-                                    onClick={handlePlayNavigate}
-                                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#f5c518] px-6 py-3 text-sm font-bold text-[#12100a] transition hover:bg-[#e8bb0d]"
+                                  <button
+                                    type="button"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      navigateToEpisode(episode);
+                                    }}
+                                    className="brand-accent-fill inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold transition"
                                   >
                                     پخش
                                     <HiMiniPlay className="h-4 w-4" />
-                                  </Link>
+                                  </button>
                                 </>
                               ) : (
                                 <span className="inline-flex shrink-0 rounded-2xl border border-white/10 px-5 py-3 text-sm text-white/45">

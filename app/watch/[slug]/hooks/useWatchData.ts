@@ -8,6 +8,9 @@ import { seriesService, type PublicSeries } from "../../../lib/series";
 import {
   fetchMoviePlaybackBootstrap,
   fetchSeriesPlaybackBootstrap,
+  movieBootstrapKey,
+  peekPlaybackBootstrap,
+  seriesBootstrapKey,
 } from "../../../lib/watch-bootstrap";
 import type { SeriesPlaybackContext } from "../../../features/player/types/player.types";
 
@@ -153,18 +156,36 @@ export function useWatchData(
       requestPolicy: "cache-first",
     });
 
+  const movieCacheKey =
+    !isSeriesPlayback && slug ? movieBootstrapKey(slug) : null;
+  const episodeCacheKey =
+    isSeriesPlayback && slug
+      ? seriesBootstrapKey(slug, seasonNumber, episodeNumber)
+      : null;
+
   const { data: movieBootstrap } = useSWR(
-    !isSeriesPlayback && slug ? `watch-bootstrap:movie:${slug}` : null,
+    movieCacheKey ? `watch-bootstrap:${movieCacheKey}` : null,
     () => fetchMoviePlaybackBootstrap(slug),
-    { revalidateOnFocus: false, dedupingInterval: 120_000 },
+    {
+      revalidateOnFocus: false,
+      dedupingInterval: 120_000,
+      // Use in-memory warmup from detail/hero click so the first paint can skip waiting.
+      fallbackData: movieCacheKey
+        ? peekPlaybackBootstrap(movieCacheKey)
+        : undefined,
+    },
   );
 
   const { data: episodeBootstrap } = useSWR(
-    isSeriesPlayback && slug
-      ? `watch-bootstrap:series:${slug}:${seasonNumber}:${episodeNumber}`
-      : null,
+    episodeCacheKey ? `watch-bootstrap:${episodeCacheKey}` : null,
     () => fetchSeriesPlaybackBootstrap(slug, seasonNumber, episodeNumber),
-    { revalidateOnFocus: false, dedupingInterval: 120_000 },
+    {
+      revalidateOnFocus: false,
+      dedupingInterval: 120_000,
+      fallbackData: episodeCacheKey
+        ? peekPlaybackBootstrap(episodeCacheKey)
+        : undefined,
+    },
   );
 
   const bootstrapMovieHls = movieBootstrap?.hls_url?.trim() || null;

@@ -69,7 +69,14 @@ export class HLSEngine implements PlaybackEngine {
       steadyBuffer,
     );
 
+    // Assume weak uplink until real fragments prove otherwise (1Mbps ≈ 1e6 bit/s).
     const preferFastStart = performanceClass !== "high";
+    const defaultBandwidthEstimate =
+      performanceClass === "low"
+        ? 180_000
+        : performanceClass === "medium"
+          ? 350_000
+          : 900_000;
 
     this.hls = new Hls({
       enableWorker: this.options.enableWorker ?? true,
@@ -78,12 +85,12 @@ export class HLSEngine implements PlaybackEngine {
       startLevel: 0,
       maxBufferLength: initialBuffer,
       maxMaxBufferLength: initialBuffer,
-      abrEwmaDefaultEstimate: preferFastStart ? 500_000 : 100_000,
+      abrEwmaDefaultEstimate: defaultBandwidthEstimate,
       abrBandWidthFactor: config.abrSafetyFactor,
       abrBandWidthUpFactor: config.abrUpgradeSafetyFactor,
       // Prefetch first fragment while parsing playlist — cuts TTFV on good networks.
       startFragPrefetch: true,
-      backBufferLength: preferFastStart ? 10 : 15,
+      backBufferLength: preferFastStart ? 8 : 15,
       capLevelToPlayerSize: true,
       abrEwmaFastLive: 3.0,
       abrEwmaSlowLive: 9.0,

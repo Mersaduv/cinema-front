@@ -14,7 +14,11 @@ import {
   defaultReviewSummary,
 } from "../../lib/reviews";
 import { moviesService, type PublicMovie, type PublicMovieListItem } from "../../lib/movies";
-import { prefetchPlaybackManifest } from "../../lib/watch-bootstrap";
+import {
+  prefetchPlaybackManifest,
+  preloadMovieBootstrap,
+  prefetchPlayerBundle,
+} from "../../lib/watch-bootstrap";
 
 export default function MovieDetailClient({
   movie: initialMovie,
@@ -63,9 +67,10 @@ export default function MovieDetailClient({
     link.href = `/watch/${initialMovie.slug}`;
     document.head.appendChild(link);
 
-    // Immediate player-bundle warmup — don't wait for idle (Watch click is often <1s).
-    void import("../../components/player/HlsVideoPlayer").catch(() => {
-      // Stale chunk after rebuild — ignore; watch page will load fresh assets.
+    // Warm player + REST playback before the user taps — critical on ~1Mbps.
+    prefetchPlayerBundle();
+    void preloadMovieBootstrap(initialMovie.slug).catch(() => {
+      // Auth / missing playback — ignore on detail.
     });
 
     return () => {

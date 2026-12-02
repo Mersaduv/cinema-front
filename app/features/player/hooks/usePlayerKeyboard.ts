@@ -14,9 +14,11 @@ type KeyboardActions = {
   volume: number;
   controlsVisible?: boolean;
   menuOpen?: boolean;
+  /** When true, remote BrowserBack/XF86Back map to onBack (TV only). */
+  tvRemote?: boolean;
 };
 
-import { isBackKey } from "../../../lib/tv/focus";
+import { isBackKey, isBrowserHistoryShortcut } from "../../../lib/tv/focus";
 function isMediaPlayKey(event: KeyboardEvent): boolean {
   return event.key === "MediaPlayPause" || event.key === "MediaPlay" || event.keyCode === 415;
 }
@@ -61,7 +63,12 @@ export function usePlayerKeyboard(
         return;
       }
 
-      if (isBackKey(event)) {
+      // Let Firefox Alt+← / BrowserBack perform real history navigation.
+      if (isBrowserHistoryShortcut(event)) {
+        return;
+      }
+
+      if (isBackKey(event, { tvRemote: Boolean(actions.tvRemote) })) {
         event.preventDefault();
         actions.onBack?.();
         return;
@@ -76,6 +83,10 @@ export function usePlayerKeyboard(
       if (isMediaPauseKey(event)) {
         event.preventDefault();
         actions.togglePlay();
+        return;
+      }
+
+      if (event.altKey || event.metaKey || event.ctrlKey) {
         return;
       }
 

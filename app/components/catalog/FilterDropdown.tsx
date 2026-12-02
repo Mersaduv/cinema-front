@@ -108,7 +108,7 @@ export default function FilterDropdown({
     }
 
     const handler = (event: KeyboardEvent) => {
-      if (isBackKey(event)) {
+      if (isBackKey(event, { tvRemote: true })) {
         event.preventDefault();
         close();
       }

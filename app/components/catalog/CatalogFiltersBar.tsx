@@ -138,7 +138,8 @@ export default function CatalogFiltersBar({
   const navigateContentType = (target: "movie" | "series") => {
     const query = buildCatalogQueryString(state);
     const base = target === "movie" ? "/movies" : "/series";
-    router.replace(query ? `${base}?${query}` : base, { scroll: false });
+    // push (not replace) so browser Back can return to the previous catalog kind.
+    router.push(query ? `${base}?${query}` : base, { scroll: false });
   };
 
   const clearAll = () => {
