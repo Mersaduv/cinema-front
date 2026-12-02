@@ -100,14 +100,12 @@ export class PlayerController {
       performanceClass: capabilities.performanceClass,
       drm: this.currentSource?.drm ?? null,
       onLowBuffer: () => {
-        if (this.transition("bufferStart")) {
-          this.emitSnapshot();
-        }
+        this.transition("bufferStart");
+        this.emitSnapshot();
       },
       onBufferRecovered: () => {
-        if (this.transition("bufferEnd")) {
-          this.emitSnapshot();
-        }
+        this.transition("bufferEnd");
+        this.emitSnapshot();
       },
     };
   }
