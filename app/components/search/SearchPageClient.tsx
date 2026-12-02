@@ -103,7 +103,8 @@ function SearchPageInner() {
 
   const { data, error, isLoading, isValidating } = useSWR<SearchResults>(
     swrKey,
-    ([, query, perPage]) => fetchSearchResults(query, perPage),
+    ([, query, perPage]: readonly ["search", string, number]) =>
+      fetchSearchResults(query, perPage),
     {
       keepPreviousData: true,
       revalidateOnFocus: false,
