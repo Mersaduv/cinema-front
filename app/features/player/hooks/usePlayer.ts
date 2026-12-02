@@ -313,7 +313,16 @@ export function usePlayer({
           })),
         ];
 
-        if (qualityOptions.length === 1 && variants.length > 0) {
+        // Native HLS (iPhone) has no MSE levels — expose server variants when present.
+        if (levels.length === 0 && variants.length > 0) {
+          qualityOptions.push(
+            ...variants.map((variant, index) => ({
+              value: index,
+              label: variant.profile_key,
+              detail: `${variant.resolution} • ${Math.round(variant.bandwidth / 1000)} kbps`,
+            })),
+          );
+        } else if (qualityOptions.length === 1 && variants.length > 0) {
           qualityOptions.push(
             ...variants.map((variant, index) => ({
               value: index,
@@ -324,39 +333,49 @@ export function usePlayer({
         }
 
         actions.setQualityOptions(qualityOptions);
-        actions.setAutoQualityLabel(engine.getAutoLevelLabel());
+        actions.setAutoQualityLabel(
+          engine.getAutoLevelLabel() ||
+            (engine.id === "native-hls" ? "Native" : ""),
+        );
       }
 
       const audioTracks = engine.getAudioTracks();
-      if (audioTracks.length > 0) {
+      const mediaAudioTracks = currentMedia.audioTracks;
+      const hasExternalDub = isProgressiveAudioUrl(currentMedia.dubbedAudioUrl);
+
+      if (mediaAudioTracks && mediaAudioTracks.length > 1 && hasExternalDub) {
+        // Prefer catalog dub/original labels over a single native AudioTrack.
         actions.setAudioOptions(
-          audioTracks.map((track, index) => ({
-            value: index,
-            label: normalizeAudioOptionLabel(
-              currentMedia.audioTracks?.[index]?.label || track.name || track.lang,
-              currentMedia.audioTracks?.[index]?.language || track.lang,
-            ),
-            language: track.lang,
-          })),
-        );
-      } else if (
-        currentMedia.audioTracks &&
-        currentMedia.audioTracks.length > 0 &&
-        (engine.id === "progressive" ||
-          isProgressiveAudioUrl(currentMedia.dubbedAudioUrl))
-      ) {
-        actions.setAudioOptions(
-          currentMedia.audioTracks.map((track, index) => ({
+          mediaAudioTracks.map((track, index) => ({
             value: index,
             label: normalizeAudioOptionLabel(track.label, track.language),
             language: track.language,
           })),
         );
-      } else if (isProgressiveAudioUrl(currentMedia.dubbedAudioUrl)) {
+      } else if (hasExternalDub && (!audioTracks.length || audioTracks.length < 2)) {
         actions.setAudioOptions([
           { value: 0, label: "زبان اصلی", language: "und" },
           { value: 1, label: "دوبله فارسی", language: "fa" },
         ]);
+      } else if (audioTracks.length > 0) {
+        actions.setAudioOptions(
+          audioTracks.map((track, index) => ({
+            value: index,
+            label: normalizeAudioOptionLabel(
+              mediaAudioTracks?.[index]?.label || track.name || track.lang,
+              mediaAudioTracks?.[index]?.language || track.lang,
+            ),
+            language: track.lang,
+          })),
+        );
+      } else if (mediaAudioTracks && mediaAudioTracks.length > 0) {
+        actions.setAudioOptions(
+          mediaAudioTracks.map((track, index) => ({
+            value: index,
+            label: normalizeAudioOptionLabel(track.label, track.language),
+            language: track.language,
+          })),
+        );
       } else if (engine.id === "progressive") {
         actions.setAudioOptions([]);
       }
@@ -376,6 +395,8 @@ export function usePlayer({
             language: track.lang,
           })),
         ]);
+      } else {
+        actions.setSubtitleOptions([]);
       }
     },
     [],

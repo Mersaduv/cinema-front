@@ -127,6 +127,8 @@ function ControlBarComponent({
 
   const openMenuExclusive = (menu: NonNullable<typeof openMenu>) => {
     setSubtitlePanel("tracks");
+    // Keep chrome visible while a settings sheet/menu is open (esp. mobile).
+    usePlayerStore.getState().setShowControls(true);
     setOpenMenu(openMenu === menu ? null : menu);
   };
 
@@ -149,7 +151,7 @@ function ControlBarComponent({
 
   const menuTriggerClass = isTv
     ? "inline-flex h-14 items-center justify-center rounded-xl border border-white/10 bg-black/35 px-5 text-2xl font-bold text-white transition hover:border-white/20 hover:bg-black/50 focus:outline-none focus:ring-4 focus:ring-white"
-    : "inline-flex h-11 items-center justify-center rounded-full border border-white/10 bg-black/35 px-4 text-sm text-white transition hover:border-white/20 hover:bg-black/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8]";
+    : "inline-flex h-11 max-w-[46vw] items-center justify-center truncate rounded-full border border-white/10 bg-black/35 px-3 text-sm text-white transition hover:border-white/20 hover:bg-black/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] sm:max-w-none sm:px-4";
 
   const playIconClass = isTv ? "h-9 w-9" : "h-8 w-8";
   const smallIconClass = isTv ? "h-9 w-9" : "h-5 w-5";
