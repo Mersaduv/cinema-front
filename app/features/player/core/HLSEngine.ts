@@ -64,9 +64,11 @@ export class HLSEngine implements PlaybackEngine {
           ? Math.min(config.steadyBufferTargetSeconds, 20)
           : config.steadyBufferTargetSeconds;
 
+    // Keep the first buffer tiny so TTFV wins over deep prebuffer on slow links.
     const initialBuffer = Math.min(
       config.initialBufferTargetSeconds,
       steadyBuffer,
+      performanceClass === "low" ? 4 : performanceClass === "medium" ? 6 : 8,
     );
 
     // Assume weak uplink until real fragments prove otherwise (1Mbps ≈ 1e6 bit/s).
@@ -88,14 +90,14 @@ export class HLSEngine implements PlaybackEngine {
       abrEwmaDefaultEstimate: defaultBandwidthEstimate,
       abrBandWidthFactor: config.abrSafetyFactor,
       abrBandWidthUpFactor: config.abrUpgradeSafetyFactor,
-      // Prefetch first fragment while parsing playlist — cuts TTFV on good networks.
+      // Prefetch first fragment while parsing playlist — cuts TTFV.
       startFragPrefetch: true,
-      backBufferLength: preferFastStart ? 8 : 15,
+      backBufferLength: preferFastStart ? 6 : 12,
       capLevelToPlayerSize: true,
-      abrEwmaFastLive: 3.0,
-      abrEwmaSlowLive: 9.0,
-      // Bandwidth probe delays first frame on mobile; estimator uses real frags instead.
-      testBandwidth: !preferFastStart,
+      abrEwmaFastLive: 2.5,
+      abrEwmaSlowLive: 8.0,
+      // Bandwidth probe delays first frame; estimator uses real frags instead.
+      testBandwidth: false,
       maxBufferHole: 0.5,
       ...createHlsNetworkingConfig(),
     });

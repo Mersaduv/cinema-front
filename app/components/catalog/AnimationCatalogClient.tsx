@@ -207,7 +207,8 @@ export default function AnimationCatalogClient({
     (fetchSignature !== initialSignature.current || baseItems.length === 0);
 
   const loadMore = useCallback(() => {
-    if (!hasMore || isLoadingMore || isValidating) {
+    // Don't block on isValidating — mobile infinite scroll was stalling at page 1.
+    if (!hasMore || isLoadingMore) {
       return;
     }
 
@@ -249,7 +250,6 @@ export default function AnimationCatalogClient({
     effectiveFilters,
     hasMore,
     isLoadingMore,
-    isValidating,
     meta.last_page,
     nextPage,
   ]);

@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { HiMiniPlay } from "react-icons/hi2";
 import { PosterImage } from "../images";
+import InstantDetailLink from "../navigation/InstantDetailLink";
 import type { CatalogListItem } from "../../lib/catalog/rest";
 import type { ResponsiveImageAsset } from "../../lib/cinema-image";
 import { TV_CARD_FOCUS_CLASS, TV_FOCUS_RING_CLASS } from "../../lib/tv/focus";
@@ -108,13 +108,11 @@ export default function CatalogPosterCard({
         </div>
       ) : null}
 
-      {/* Soft frosted glass — short band matching year/IMDb row, light gradient fade */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 bottom-0 z-[6] h-8 bg-gradient-to-t from-black/40 via-black/12 to-transparent backdrop-blur-[1.5px] [mask-image:linear-gradient(to_top,black_35%,transparent)]"
       />
 
-      {/* Year bottom-left, IMDb bottom-right — no chip background; hide on hover for genres */}
       {year ? (
         <span
           className={`absolute bottom-2 left-2 z-10 ${posterMetaText} transition duration-300 group-hover:opacity-0 group-focus-within:opacity-0 ${TV_CARD_FOCUS_CLASS}`}
@@ -154,17 +152,18 @@ export default function CatalogPosterCard({
   );
 
   return (
-    <Link
+    <InstantDetailLink
       href={href}
       prefetch
       scroll={false}
-      aria-label={item.title}
+      ariaLabel={item.title}
       data-tv-focusable
       data-tv-grid-item={carouselItem ? undefined : true}
       data-tv-carousel-item={carouselItem ? true : undefined}
       data-content-kind={isSeries ? "series" : "movie"}
+      data-instant-nav-href={href}
       tabIndex={0}
-      className={`group block w-full min-w-0 rounded-xl ${TV_FOCUS_RING_CLASS}`}
+      className={`group block w-full min-w-0 overflow-hidden rounded-xl ${TV_FOCUS_RING_CLASS}`}
     >
       {isSeries ? <SeriesStackShell>{posterShell}</SeriesStackShell> : posterShell}
 
@@ -173,6 +172,6 @@ export default function CatalogPosterCard({
           {item.title}
         </p>
       </div>
-    </Link>
+    </InstantDetailLink>
   );
 }

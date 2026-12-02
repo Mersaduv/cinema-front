@@ -6,10 +6,10 @@ import useSWR from "swr";
 import { moviesService, type PublicMovie } from "../../../lib/movies";
 import { seriesService, type PublicSeries } from "../../../lib/series";
 import {
-  fetchMoviePlaybackBootstrap,
-  fetchSeriesPlaybackBootstrap,
   movieBootstrapKey,
   peekPlaybackBootstrap,
+  preloadMovieBootstrap,
+  preloadSeriesBootstrap,
   seriesBootstrapKey,
 } from "../../../lib/watch-bootstrap";
 import type { SeriesPlaybackContext } from "../../../features/player/types/player.types";
@@ -163,13 +163,13 @@ export function useWatchData(
       ? seriesBootstrapKey(slug, seasonNumber, episodeNumber)
       : null;
 
+  // Join the in-flight warmup promise from detail/hero — never double-fetch playback API.
   const { data: movieBootstrap } = useSWR(
     movieCacheKey ? `watch-bootstrap:${movieCacheKey}` : null,
-    () => fetchMoviePlaybackBootstrap(slug),
+    () => preloadMovieBootstrap(slug),
     {
       revalidateOnFocus: false,
       dedupingInterval: 120_000,
-      // Use in-memory warmup from detail/hero click so the first paint can skip waiting.
       fallbackData: movieCacheKey
         ? peekPlaybackBootstrap(movieCacheKey)
         : undefined,
@@ -178,7 +178,7 @@ export function useWatchData(
 
   const { data: episodeBootstrap } = useSWR(
     episodeCacheKey ? `watch-bootstrap:${episodeCacheKey}` : null,
-    () => fetchSeriesPlaybackBootstrap(slug, seasonNumber, episodeNumber),
+    () => preloadSeriesBootstrap(slug, seasonNumber, episodeNumber),
     {
       revalidateOnFocus: false,
       dedupingInterval: 120_000,

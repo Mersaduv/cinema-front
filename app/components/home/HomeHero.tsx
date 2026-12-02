@@ -27,6 +27,7 @@ import {
   type FeaturedCatalogItem,
 } from "../../lib/catalog/home";
 import { toClientSafeAssetUrl } from "../../lib/cinema-image";
+import { useResetPlayNavigating } from "../../hooks/useResetPlayNavigating";
 import { navigateToWatch } from "../../lib/navigation/history";
 import { warmupWatchSession } from "../../lib/watch-bootstrap";
 import { TV_FOCUS_RING_CLASS } from "../../lib/tv/focus";
@@ -50,6 +51,15 @@ export default function HomeHero({ items }: { items: FeaturedCatalogItem[] }) {
   const playNavigatingRef = useRef(false);
   const watchNavCleanupRef = useRef<(() => void) | null>(null);
   const slides = items.slice(0, HOME_FEATURED_SLIDES);
+
+  const resetPlayNavigating = useCallback(() => {
+    playNavigatingRef.current = false;
+    setPlayNavigating(false);
+    watchNavCleanupRef.current?.();
+    watchNavCleanupRef.current = null;
+  }, []);
+
+  useResetPlayNavigating(resetPlayNavigating, playNavigating);
   const touchRef = useRef<{
     pointerId: number;
     startX: number;

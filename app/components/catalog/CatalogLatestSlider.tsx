@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { BackdropImage } from "../images";
+import InstantDetailLink from "../navigation/InstantDetailLink";
 import { getCatalogItemHref } from "../../lib/catalog/animation";
 import type { CatalogListItem } from "../../lib/catalog/rest";
 
@@ -79,7 +79,7 @@ export default function CatalogLatestSlider({
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-white md:text-xl">جدیدترین‌ها</h2>
         {slides.length > 1 ? (
-          <div className="flex items-center gap-1.5">
+          <div className="hidden items-center gap-1.5 md:flex">
             {slides.map((item, index) => (
               <button
                 key={`${item.catalogKind ?? kind}-${item.slug}`}
@@ -89,7 +89,7 @@ export default function CatalogLatestSlider({
                 onClick={() => setActiveIndex(index)}
                 className={`h-1.5 rounded-full transition-all duration-300 ${
                   index === activeIndex
-                    ? "w-6 bg-[#3b82f6]"
+                    ? "w-6 bg-[#f5c518]"
                     : "w-1.5 bg-white/25 hover:bg-white/45"
                 }`}
               />
@@ -98,7 +98,71 @@ export default function CatalogLatestSlider({
         ) : null}
       </div>
 
-      <div className="flex h-[168px] gap-2.5 sm:h-[200px] md:h-[232px] md:gap-3 lg:h-[260px]">
+      {/* Mobile: full-bleed horizontal rail — each card opens large by default. */}
+      <div className="-mx-4 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden md:hidden">
+        <div className="flex w-max gap-3">
+          {loading
+            ? Array.from({ length: 4 }).map((_, index) => (
+                <div
+                  key={`latest-mobile-skel-${index}`}
+                  className="h-[210px] w-[min(86vw,22rem)] shrink-0 animate-pulse rounded-2xl bg-white/[0.06]"
+                />
+              ))
+            : slides.map((item, index) => {
+                const genres = item.details.genres;
+                const productLine = formatProductLine(item);
+                const slideKey = `${item.catalogKind ?? kind}-${item.slug}-m`;
+
+                return (
+                  <InstantDetailLink
+                    key={slideKey}
+                    href={itemHref(item)}
+                    className="relative block h-[210px] w-[min(86vw,22rem)] shrink-0 overflow-hidden rounded-2xl border border-white/12 bg-[#0d1118] shadow-[0_16px_40px_-18px_rgba(0,0,0,0.75)]"
+                    ariaLabel={item.title}
+                  >
+                    <div className="absolute inset-0">
+                      <BackdropImage
+                        title={item.title}
+                        image={item.backdrop_image}
+                        src={item.backdrop_url ?? item.details.backdrop_url}
+                        fallbackUrl={item.poster_url}
+                        loading={index < 2 ? "eager" : "lazy"}
+                        fetchPriority={index === 0 ? "high" : "auto"}
+                        wrapperClassName="h-full w-full"
+                        className="scale-105"
+                      />
+                    </div>
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/35 to-black/10" />
+                    <div className="absolute inset-x-0 bottom-0 z-10 space-y-1.5 p-3.5">
+                      <p className="line-clamp-2 text-right text-sm font-bold leading-6 text-white">
+                        {item.title}
+                      </p>
+                      {productLine ? (
+                        <p className="line-clamp-1 text-right text-[11px] text-white/65">
+                          {productLine}
+                        </p>
+                      ) : null}
+                      {genres.length > 0 ? (
+                        <div className="flex flex-wrap justify-end gap-1.5 pt-0.5">
+                          {genres.slice(0, 3).map((genre, genreIndex) => (
+                            <span
+                              key={`${slideKey}-genre-${genreIndex}`}
+                              className="rounded-lg border border-white/15 bg-black/45 px-2 py-1 text-[10px] text-white/90 backdrop-blur-sm"
+                            >
+                              {genre}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  </InstantDetailLink>
+                );
+              })}
+        </div>
+      </div>
+
+      {/* Desktop / tablet: expandable accordion strip */}
+      <div className="hidden h-[200px] gap-2.5 md:flex md:h-[232px] md:gap-3 lg:h-[260px]">
         {loading
           ? Array.from({ length: 5 }).map((_, index) => (
               <div
@@ -115,7 +179,7 @@ export default function CatalogLatestSlider({
               const slideKey = `${item.catalogKind ?? kind}-${item.slug}`;
 
               return (
-                <Link
+                <InstantDetailLink
                   key={slideKey}
                   href={itemHref(item)}
                   onMouseEnter={() => setActiveIndex(index)}
@@ -123,10 +187,10 @@ export default function CatalogLatestSlider({
                   className={[
                     "group relative min-w-0 overflow-hidden rounded-2xl border transition-all duration-500 ease-out",
                     isActive
-                      ? "flex-[2.35] border-white/20 shadow-[0_20px_50px_-20px_rgba(59,130,246,0.45)]"
+                      ? "flex-[2.35] border-white/20 shadow-[0_20px_50px_-20px_rgba(245,197,24,0.35)]"
                       : "flex-[0.72] border-white/8 opacity-80 hover:opacity-100",
                   ].join(" ")}
-                  aria-label={item.title}
+                  ariaLabel={item.title}
                 >
                   <div className="absolute inset-0 bg-[#0d1118]">
                     <BackdropImage
@@ -179,7 +243,7 @@ export default function CatalogLatestSlider({
                       </div>
                     ) : null}
                   </div>
-                </Link>
+                </InstantDetailLink>
               );
             })}
       </div>

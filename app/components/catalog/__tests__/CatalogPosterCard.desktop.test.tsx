@@ -2,6 +2,14 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CatalogPosterCard from "../CatalogPosterCard";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    prefetch: vi.fn(),
+    replace: vi.fn(),
+  }),
+}));
+
 vi.mock("../../../hooks/useTvCapabilities", () => ({
   useIsTv: () => false,
   useIsTvCompat: () => false,

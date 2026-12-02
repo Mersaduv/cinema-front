@@ -110,7 +110,7 @@ export function clearWatchHandoff(): void {
   }
 }
 
-/** Staged copy for weak networks — keeps the user oriented instead of a mute spinner. */
+/** Staged copy while opening watch — keeps the user oriented without blaming the network. */
 export function watchOpeningStageLabel(elapsedMs: number): string {
   if (elapsedMs < 1800) {
     return "در حال باز شدن…";
@@ -119,7 +119,7 @@ export function watchOpeningStageLabel(elapsedMs: number): string {
     return "آماده‌سازی پخش…";
   }
   if (elapsedMs < 11000) {
-    return "اتصال کمی طول می‌کشد…";
+    return "در حال دریافت داده پخش…";
   }
-  return "اینترنت ضعیف است؛ لطفاً صبر کنید…";
+  return "هنوز در حال آماده‌سازی است؛ لطفاً صبر کنید…";
 }

@@ -52,10 +52,13 @@
 
 .catalog-poster-grid {
   display: grid;
-  justify-content: start;
+  /* Center leftover track space (esp. mobile 2-up) instead of sticking to the start edge. */
+  justify-content: center;
+  justify-items: stretch;
   column-gap: 0.75rem;
   row-gap: 1.5rem;
-  grid-template-columns: repeat(auto-fill, minmax(42%, 42%));
+  /* Fill the row evenly on phones — no empty side gutter. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .movie-poster-title {
@@ -88,7 +91,8 @@
     .catalog-poster-grid {
       column-gap: 2.4cqw;
       row-gap: 4cqw;
-      grid-template-columns: repeat(auto-fill, minmax(42cqw, 42cqw));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      justify-content: center;
     }
 
     .movie-poster-title-text {
@@ -113,6 +117,7 @@
       column-gap: 1.4cqw;
       row-gap: 2.8cqw;
       grid-template-columns: repeat(auto-fill, minmax(22cqw, 22cqw));
+      justify-content: center;
     }
 
     .movie-poster-title-text {
@@ -138,6 +143,7 @@
       column-gap: 0.9cqw;
       row-gap: 1.8cqw;
       grid-template-columns: repeat(auto-fill, minmax(13.2cqw, 13.2cqw));
+      justify-content: center;
     }
 
     .movie-poster-title-text {

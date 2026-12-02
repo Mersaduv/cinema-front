@@ -1,5 +1,7 @@
-import Link from "next/link";
+"use client";
+
 import { PosterImage } from "../images";
+import InstantDetailLink from "../navigation/InstantDetailLink";
 import type { ResponsiveImageAsset } from "../../lib/cinema-image";
 
 export interface MovieCardData {
@@ -12,8 +14,16 @@ export interface MovieCardData {
 }
 
 export default function MovieCard({ movie }: { movie: MovieCardData }) {
+  const href = `/movies/${movie.slug}`;
+
   return (
-    <Link href={`/movies/${movie.slug}`} className="group block">
+    <InstantDetailLink
+      href={href}
+      prefetch
+      scroll={false}
+      ariaLabel={movie.title}
+      className="group block overflow-hidden rounded-lg"
+    >
       <div className="relative aspect-[2/3] overflow-hidden rounded-lg">
         <PosterImage
           title={movie.title}
@@ -34,6 +44,6 @@ export default function MovieCard({ movie }: { movie: MovieCardData }) {
           ) : null}
         </div>
       </div>
-    </Link>
+    </InstantDetailLink>
   );
 }

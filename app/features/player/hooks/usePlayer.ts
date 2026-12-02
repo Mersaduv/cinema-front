@@ -397,7 +397,15 @@ export function usePlayer({
     controlsTimerRef.current = window.setTimeout(() => {
       const state = usePlayerStore.getState();
       if (state.isPlaying && state.openMenu === null) {
-        getActions().setShowControls(false);
+        // Keep chrome up while stalled so the seek-bar spinner stays visible.
+        const stalled =
+          state.fsmState === "buffering" ||
+          state.fsmState === "loading" ||
+          state.fsmState === "recovering" ||
+          state.fsmState === "seeking";
+        if (!stalled) {
+          getActions().setShowControls(false);
+        }
       }
     }, hideDelay);
   }, []);

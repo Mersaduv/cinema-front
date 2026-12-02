@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { HiMiniPlay, HiOutlineXMark } from "react-icons/hi2";
@@ -16,6 +15,7 @@ import type { WatchProgressRecord } from "../features/player/services/progress.t
 import ContentListSlider from "./catalog/ContentListSlider";
 import { SeriesStackShell } from "./catalog/SeriesPosterStack";
 import { BackdropImage, EpisodeStillImage, PosterImage } from "./images";
+import InstantDetailLink from "./navigation/InstantDetailLink";
 import { VIEWER_ACCENT } from "../lib/viewer-theme";
 import { TV_CARD_FOCUS_CLASS, TV_FOCUS_RING_CLASS } from "../lib/tv/focus";
 import { useIsTvCompat } from "../hooks/useTvCapabilities";
@@ -387,14 +387,16 @@ function ContinueWatchingCard({
 
   return (
     <div className={`group relative ${isLandscape ? "w-full" : ""}`}>
-      <Link
+      <InstantDetailLink
         href={href}
-        aria-label={cardTitle}
+        prefetch
+        scroll={false}
+        ariaLabel={cardTitle}
         data-tv-focusable
         data-tv-carousel-item
         data-content-kind={isSeries ? "series" : "movie"}
         tabIndex={0}
-        className={`block rounded-xl ${TV_FOCUS_RING_CLASS}`}
+        className={`block overflow-hidden rounded-xl ${TV_FOCUS_RING_CLASS}`}
       >
         {isSeries ? (
           <SeriesStackShell variant={isLandscape ? "landscape" : "portrait"}>
@@ -411,7 +413,7 @@ function ContinueWatchingCard({
             فصل {record.seasonNumber} — قسمت {record.episodeNumber}
           </p>
         ) : null}
-      </Link>
+      </InstantDetailLink>
       <button
         type="button"
         aria-label="حذف از تاریخچه"

@@ -70,6 +70,7 @@ import {
   TV_FOCUS_RING_CLASS,
 } from "../../lib/tv/focus";
 import { ProgressTracker } from "../../features/player/services/ProgressTracker";
+import { useResetPlayNavigating } from "../../hooks/useResetPlayNavigating";
 import { navigateToWatch } from "../../lib/navigation/history";
 import { warmupWatchSession } from "../../lib/watch-bootstrap";
 
@@ -263,6 +264,15 @@ export default function ContentDetailPage({
   };
 
   const watchNavCleanupRef = useRef<(() => void) | null>(null);
+
+  const resetPlayNavigating = useCallback(() => {
+    playNavigatingRef.current = false;
+    setPlayNavigating(false);
+    watchNavCleanupRef.current?.();
+    watchNavCleanupRef.current = null;
+  }, []);
+
+  useResetPlayNavigating(resetPlayNavigating, playNavigating);
 
   useEffect(
     () => () => {

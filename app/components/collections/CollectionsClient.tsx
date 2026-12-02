@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import useSWR from "swr";
 import { HiOutlineCollection } from "react-icons/hi";
 import { PosterImage } from "../images";
+import InstantDetailLink from "../navigation/InstantDetailLink";
 import {
   fetchCollectionsCatalogRest,
   type CollectionListItem,
@@ -76,7 +76,7 @@ export default function CollectionsClient({
         </div>
       </section>
 
-      <section className={`${MOVIE_SECTION_CLASS} mx-auto px-4 py-10 md:px-7`}>
+      <section className={`${MOVIE_SECTION_CLASS} mx-auto w-full px-4 py-10 md:px-7`}>
         {fetchError ? (
           <div className="mb-6 rounded-2xl border border-[#fb7185]/25 bg-[#fb7185]/10 px-4 py-3 text-sm text-[#fecdd3]">
             {fetchError}
@@ -92,10 +92,11 @@ export default function CollectionsClient({
         ) : (
           <div className={CATALOG_POSTER_GRID_CLASS}>
             {items.map((item) => (
-              <Link
+              <InstantDetailLink
                 key={item.id}
                 href={`/collections/${item.slug}`}
-                className="group block min-w-0"
+                className="group block min-w-0 overflow-hidden rounded-xl"
+                ariaLabel={item.name}
               >
                 <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-[#12161f]">
                   <PosterImage
@@ -116,7 +117,7 @@ export default function CollectionsClient({
                     {item.movies_count.toLocaleString("fa-IR")} فیلم
                   </p>
                 </div>
-              </Link>
+              </InstantDetailLink>
             ))}
           </div>
         )}

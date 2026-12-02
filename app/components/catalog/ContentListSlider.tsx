@@ -17,6 +17,7 @@ import { HiChevronLeft, HiChevronRight } from "react-icons/hi2";
 import { arrowKeyToDirection, isArrowKey } from "../../lib/tv/focus";
 import { TV_FOCUS_RING_CLASS } from "../../lib/tv/focus";
 import { useIsTvCompat } from "../../hooks/useTvCapabilities";
+import { beginInstantNav } from "../../lib/navigation/instant-nav";
 import {
   SLIDER_SLIDE_CLASS,
   SLIDER_TRACK_GAP_CLASS,
@@ -209,9 +210,11 @@ export default function ContentListSlider({
         return;
       }
 
-      // Instant route shell (loading.tsx) — data streams after.
-      startTransition(() => {
-        router.push(href, { scroll: false });
+      // Shared instant-nav: card spinner + soft push + hard fallback.
+      beginInstantNav(href, (target) => {
+        startTransition(() => {
+          router.push(target, { scroll: false });
+        });
       });
 
       window.setTimeout(() => {

@@ -293,9 +293,20 @@ function PlayerShellComponent({
     toggleControls();
   }, [isPlaying, revealControls, toggleControls, togglePlay]);
 
+  // Keep chrome visible while mid-playback buffering so the seek-bar spinner is readable.
+  useEffect(() => {
+    if (playbackStarted && isLoading) {
+      revealControls();
+    }
+  }, [isLoading, playbackStarted, revealControls]);
+
   const controlsInteractive =
     !prepareOnlyUi &&
-    (showControls || !isPlaying || openMenu !== null || episodePanelOpen);
+    (showControls ||
+      !isPlaying ||
+      isLoading ||
+      openMenu !== null ||
+      episodePanelOpen);
 
   const goPrevEpisode = useCallback(() => {
     const prev = seriesContext?.prevEpisode;
