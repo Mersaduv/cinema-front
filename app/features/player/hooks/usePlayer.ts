@@ -824,8 +824,15 @@ export function usePlayer({
           : undefined,
       );
     });
-    controller.eventBus.on("levelSwitched", () => {
-      getActions().setAutoQualityLabel(controller.getEngine().getAutoLevelLabel());
+    controller.eventBus.on("levelSwitched", (payload) => {
+      const level = (payload as { level?: number } | undefined)?.level;
+      const actions = getActions();
+      actions.setAutoQualityLabel(controller.getEngine().getAutoLevelLabel());
+      // Native HLS may fall back to auto (-1) after a failed lock — keep UI in sync.
+      if (typeof level === "number") {
+        actions.setSelectedQuality(level);
+        savePlayerPreferences({ qualityLevel: level });
+      }
     });
 
     controller.eventBus.on("abrDecision", (payload) => {

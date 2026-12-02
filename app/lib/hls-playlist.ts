@@ -147,3 +147,102 @@ export function parseHlsMasterVariants(
 export function buildHlsManifestProxyUrl(sourceUrl: string): string {
   return `/edge/playback/manifest?src=${encodeURIComponent(sourceUrl.trim())}`;
 }
+
+/**
+ * Build a one-variant master (keeps EXT-X-MEDIA / audio groups) so Safari native
+ * HLS can lock quality without pointing <video> at a bare media playlist.
+ */
+export function buildSingleVariantMasterBody(
+  masterBody: string,
+  manifestUrl: string,
+  variantUrl: string,
+  meta: { bandwidth: number; width?: number; height?: number },
+): string {
+  const lines = masterBody.split(/\r?\n/);
+  const preamble: string[] = [];
+  let matchedStreamInf: string | null = null;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const raw = lines[index] ?? "";
+    const trimmed = raw.trim();
+
+    if (!trimmed) {
+      continue;
+    }
+
+    if (trimmed.startsWith("#EXT-X-STREAM-INF:")) {
+      const uriLine = lines[index + 1]?.trim() ?? "";
+      if (!uriLine || uriLine.startsWith("#")) {
+        continue;
+      }
+      const resolved = resolveHlsPlaylistReference(uriLine, manifestUrl);
+      if (urlsLooselyEqual(resolved, variantUrl) || urlsLooselyEqual(uriLine, variantUrl)) {
+        matchedStreamInf = trimmed;
+      }
+      continue;
+    }
+
+    if (trimmed.startsWith("#EXTM3U")) {
+      continue;
+    }
+
+    // Keep master-level tags (MEDIA groups, version, independent segments, session keys…).
+    if (
+      trimmed.startsWith("#EXT-X-MEDIA:") ||
+      trimmed.startsWith("#EXT-X-VERSION") ||
+      trimmed.startsWith("#EXT-X-INDEPENDENT-SEGMENTS") ||
+      trimmed.startsWith("#EXT-X-START:") ||
+      trimmed.startsWith("#EXT-X-SESSION-") ||
+      trimmed.startsWith("#EXT-X-CONTENT-STEERING")
+    ) {
+      preamble.push(
+        trimmed.startsWith("#EXT-X-MEDIA:")
+          ? trimmed.replace(/URI="([^"]+)"/g, (_match, uri: string) => {
+              return `URI="${resolveHlsPlaylistReference(uri, manifestUrl)}"`;
+            })
+          : trimmed,
+      );
+    }
+  }
+
+  const bandwidth = Math.max(1, Math.round(meta.bandwidth || 1));
+  const width = meta.width ?? 0;
+  const height = meta.height ?? 0;
+  const resolution =
+    width > 0 && height > 0 ? `,RESOLUTION=${width}x${height}` : "";
+
+  let streamInf = matchedStreamInf;
+  if (!streamInf) {
+    streamInf = `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth}${resolution}`;
+  } else if (!/BANDWIDTH=/i.test(streamInf)) {
+    streamInf = `${streamInf},BANDWIDTH=${bandwidth}`;
+  }
+
+  // Ensure the URI line is absolute/same-origin resolved.
+  let absoluteVariant = variantUrl;
+  try {
+    absoluteVariant = new URL(
+      variantUrl,
+      typeof window !== "undefined" ? window.location.href : manifestUrl,
+    ).toString();
+  } catch {
+    absoluteVariant = resolveHlsPlaylistReference(variantUrl, manifestUrl);
+  }
+
+  return ["#EXTM3U", ...preamble, streamInf, absoluteVariant, ""].join("\n");
+}
+
+function urlsLooselyEqual(left: string, right: string): boolean {
+  const normalize = (value: string) => {
+    try {
+      const url = new URL(
+        value,
+        typeof window !== "undefined" ? window.location.href : "https://local.invalid/",
+      );
+      return `${url.pathname}${url.search}`;
+    } catch {
+      return value.trim();
+    }
+  };
+  return normalize(left) === normalize(right);
+}

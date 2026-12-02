@@ -479,7 +479,11 @@ export class PlayerController {
   }
 
   setQuality(level: number): void {
-    this.lastKnownQuality = level;
+    // For native HLS, only persist after a successful levelSwitched — otherwise
+    // recovery re-applies a broken lock and loops into the fatal error overlay.
+    if (this.engineId !== "native-hls") {
+      this.lastKnownQuality = level;
+    }
     this.engine?.setQuality(level);
     this.emitSnapshot();
   }
@@ -617,12 +621,17 @@ export class PlayerController {
     this.eventBus.on("manifestParsed", () => {
       this.clearWatchdog();
       this.transition("manifestReady");
-      if (this.lastKnownQuality >= 0) {
+      // Avoid re-locking native quality during attach/recovery — it races Safari.
+      if (this.lastKnownQuality >= 0 && this.engineId !== "native-hls") {
         this.engine?.setQuality(this.lastKnownQuality);
       }
     });
 
-    this.eventBus.on("levelSwitched", () => {
+    this.eventBus.on("levelSwitched", (payload) => {
+      const level = (payload as { level?: number } | undefined)?.level;
+      if (typeof level === "number") {
+        this.lastKnownQuality = level;
+      }
       this.emitSnapshot();
     });
 
@@ -993,8 +1002,6 @@ export class PlayerController {
       return;
     }
 
-    this.lastKnownQuality = quality;
-
     const policyResult = resolveRecoveryPlaybackPolicy(
       detectDeviceCapabilities({ video: this.video }),
       mediaResolver.toPlaybackManifest(this.currentSource),
@@ -1006,15 +1013,36 @@ export class PlayerController {
       return;
     }
 
+    // Native quality locks are fragile after a failure — recover on ABR master.
+    if (policyResult.policy.engineId === "native-hls") {
+      this.lastKnownQuality = -1;
+    } else {
+      this.lastKnownQuality = quality;
+    }
+
     const engine = this.mountEngine(policyResult.policy.engineId);
     logEngineLifecycle("attached", policyResult.policy.engineId, {
       recoveryAttempt: this.recoveryAttempt,
     });
     engine.attach(this.video, policyResult.policy.manifestUrl);
 
-    this.video.currentTime = resumeTime;
+    // Seek only after metadata when possible — early seek on empty media races iOS.
+    if (resumeTime > 0.5) {
+      const onMeta = () => {
+        this.video?.removeEventListener("loadedmetadata", onMeta);
+        if (this.video) {
+          try {
+            this.video.currentTime = resumeTime;
+          } catch {
+            // ignore
+          }
+        }
+      };
+      this.video.addEventListener("loadedmetadata", onMeta);
+    }
 
-    if (quality >= 0) {
+    // Never re-lock native quality during recovery — that loops into the fatal overlay.
+    if (quality >= 0 && policyResult.policy.engineId !== "native-hls") {
       engine.setQuality(quality);
     }
 
