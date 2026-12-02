@@ -187,12 +187,14 @@ function PlayerShellComponent({
       fsmState === "idle" ||
       awaitingFirstFrame);
 
-  /** Initial prepare: only the loading spinner — no big Play / chrome. */
+  /**
+   * Initial cold-start only. Never lock chrome during episode switches —
+   * that froze series controls and left a black unresponsive player.
+   */
   const prepareOnlyUi =
     showBufferingOverlay &&
-    (awaitingFirstFrame ||
-      fsmState === "idle" ||
-      isSourceTransitioning);
+    !isSourceTransitioning &&
+    (awaitingFirstFrame || fsmState === "idle");
   useWatchProgress({
     media: watchMedia ?? null,
     userId: user?.id != null ? String(user.id) : null,
@@ -630,7 +632,7 @@ function PlayerShellComponent({
             />
           ) : null}
 
-          {seriesContext && controlsEnabled ? (
+          {seriesContext ? (
             <EpisodePanel
               nav={{
                 seriesSlug: seriesContext.seriesSlug,
@@ -638,7 +640,10 @@ function PlayerShellComponent({
                 currentSeason: seriesContext.currentSeason,
                 currentEpisode: seriesContext.currentEpisode,
               }}
-              controlsVisible={showControls || !isPlaying}
+              controlsVisible={
+                showControls || !isPlaying || episodePanelOpen || isLoading
+              }
+              onRevealControls={revealControls}
               onOpenChange={setEpisodePanelOpen}
               onSelect={(season, episode) => onEpisodeSelect?.(season, episode)}
             />
