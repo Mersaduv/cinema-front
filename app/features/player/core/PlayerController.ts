@@ -715,6 +715,17 @@ export class PlayerController {
       this.emitSnapshot();
     };
 
+    const onStalled = () => {
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      this.transition("bufferStart");
+      this.emitSnapshot();
+    };
+
     const onProgress = () => {
       // Progressive MP4 grows TimeRanges on `progress`; keep the seek-bar buffer in sync.
       this.updateBufferHealth();
@@ -772,6 +783,14 @@ export class PlayerController {
     const onVolumeChange = () => this.emitSnapshot();
 
     const onError = () => {
+      // Quality lock reloads <video> — Safari often emits a transient error; ignore it.
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
+      // Screen lock / background: iOS suspends media and may fire error; wait for foreground.
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
       void this.runRecovery("watchdog");
     };
 
@@ -781,6 +800,7 @@ export class PlayerController {
     video.addEventListener("pause", onPause);
     video.addEventListener("waiting", onWaiting);
     video.addEventListener("playing", onPlaying);
+    video.addEventListener("stalled", onStalled);
     video.addEventListener("progress", onProgress);
     video.addEventListener("timeupdate", onTimeUpdate);
     video.addEventListener("seeking", onSeeking);
@@ -796,6 +816,7 @@ export class PlayerController {
       video.removeEventListener("pause", onPause);
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("playing", onPlaying);
+      video.removeEventListener("stalled", onStalled);
       video.removeEventListener("progress", onProgress);
       video.removeEventListener("timeupdate", onTimeUpdate);
       video.removeEventListener("seeking", onSeeking);
@@ -808,18 +829,91 @@ export class PlayerController {
 
   private bindVisibilityHandler(): void {
     this.visibilityHandler = () => {
-      if (document.visibilityState === "visible" && this.video) {
-        const rs = this.video.readyState;
-        if (rs < HTMLMediaElement.HAVE_FUTURE_DATA && !this.video.paused) {
-          this.callbacks.onRecoveryMessage("بازگردانی پخش...");
-          void this.runRecovery("retry");
-        } else if (this.video.paused === false && this.video.readyState >= 2) {
-          void this.video.play().catch(() => undefined);
-        }
+      if (document.visibilityState !== "visible" || !this.video) {
+        return;
+      }
+
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
+
+      if (this.fsm.getState() === "error") {
+        return;
+      }
+
+      const video = this.video;
+      const needsReload =
+        Boolean(video.error) ||
+        video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE ||
+        video.readyState === HTMLMediaElement.HAVE_NOTHING;
+
+      if (needsReload) {
+        this.callbacks.onRecoveryMessage("بازگردانی پخش...");
+        void this.softResumeFromBackground();
+        return;
+      }
+
+      if (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA && !video.paused) {
+        this.callbacks.onRecoveryMessage("بازگردانی پخش...");
+        void this.softResumeFromBackground();
+        return;
+      }
+
+      if (!video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        void video.play().catch(() => undefined);
       }
     };
 
     document.addEventListener("visibilitychange", this.visibilityHandler);
+  }
+
+  /**
+   * Gentle resume after iOS screen-lock / tab background — avoids burning
+   * through hard recovery retries into the fatal error overlay.
+   */
+  private async softResumeFromBackground(): Promise<void> {
+    if (!this.video || !this.currentSource) {
+      return;
+    }
+
+    if (this.engine?.isSwitchingQuality?.()) {
+      return;
+    }
+
+    const time = this.lastKnownTime;
+    const state = this.fsm.getState();
+    const shouldPlay =
+      state !== "paused" && state !== "ended" && state !== "error";
+
+    try {
+      this.engine?.recoverNetwork();
+
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 250);
+      });
+
+      if (!this.video) {
+        return;
+      }
+
+      if (time > 0.5) {
+        try {
+          this.video.currentTime = time;
+        } catch {
+          // ignore seek until metadata
+        }
+      }
+
+      if (shouldPlay) {
+        await this.play();
+      }
+
+      this.recoveryAttempt = 0;
+      this.recoveryPhase = "none";
+      this.emitSnapshot();
+    } catch {
+      void this.runRecovery("retry");
+    }
   }
 
   private startWatchdog(): void {

@@ -331,7 +331,11 @@ function ControlBarComponent({
             )}
           </button>
 
-          {/* Seek ±10s — desktop/tablet only; phones have no room */}
+          {/*
+            Seek ±10s: force-hide on phones / portrait.
+            `!important` needed — iconButtonClass already has `inline-flex` which
+            otherwise wins over plain `hidden` in the compiled stylesheet.
+          */}
           <button
             type="button"
             data-player-controls
@@ -339,7 +343,7 @@ function ControlBarComponent({
             {...tvFocus}
             onClick={() => onSeekBy(-10)}
             aria-label="عقب ۱۰ ثانیه"
-            className={`${iconButtonClass} hidden md:inline-flex`}
+            className={`${iconButtonClass} !hidden md:!inline-flex [@media(orientation:portrait)_and_(max-width:1023px)]:!hidden`}
           >
             <HiOutlineRewind className={smallIconClass} />
           </button>
@@ -351,7 +355,7 @@ function ControlBarComponent({
             {...tvFocus}
             onClick={() => onSeekBy(10)}
             aria-label="جلو ۱۰ ثانیه"
-            className={`${iconButtonClass} hidden md:inline-flex`}
+            className={`${iconButtonClass} !hidden md:!inline-flex [@media(orientation:portrait)_and_(max-width:1023px)]:!hidden`}
           >
             <HiOutlineFastForward className={smallIconClass} />
           </button>
