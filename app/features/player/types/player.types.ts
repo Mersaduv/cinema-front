@@ -149,7 +149,7 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   maxRecoveryRetries: 8,
   controlsHideDelayMs: 3000,
   /** Longer auto-hide on touch devices so controls stay tappable. */
-  mobileControlsHideDelayMs: 6000,
+  mobileControlsHideDelayMs: 10_000,
   prefetchThresholdSeconds: 120,
   // Short first buffer → first frame sooner; expands after playback starts.
   initialBufferTargetSeconds: 2.5,

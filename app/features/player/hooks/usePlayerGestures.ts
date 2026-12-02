@@ -11,21 +11,31 @@ type GestureActions = {
   setVolume: (volume: number) => void;
   volume: number;
   revealControls: () => void;
-  toggleControls: () => void;
 };
 
 /**
- * Touch gestures: double-tap seek, vertical swipe volume, single-tap toggle controls.
+ * Touch gestures: double-tap seek, vertical swipe volume, single-tap reveal controls.
+ * Never toggle-hide on tap — iOS ghost mouse + toggle raced and flashed chrome away.
+ * Auto-hide timer (mobileControlsHideDelayMs) dismisses chrome after idle.
  */
 export function usePlayerGestures(actions: GestureActions, enabled = true) {
   const lastTapRef = useRef<{ time: number; x: number } | null>(null);
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(
     null,
   );
+  const lastTouchAtRef = useRef(0);
 
   const onTouchStart = useCallback(
     (event: React.TouchEvent) => {
-      if (!enabled || isPlayerChromeTarget(event.target)) {
+      if (!enabled) {
+        return;
+      }
+
+      lastTouchAtRef.current = Date.now();
+
+      if (isPlayerChromeTarget(event.target)) {
+        // Keep chrome alive while interacting with the control bar.
+        actions.revealControls();
         return;
       }
 
@@ -36,12 +46,20 @@ export function usePlayerGestures(actions: GestureActions, enabled = true) {
         time: Date.now(),
       };
     },
-    [enabled],
+    [actions, enabled],
   );
 
   const onTouchEnd = useCallback(
     (event: React.TouchEvent, containerWidth: number) => {
-      if (!enabled || isPlayerChromeTarget(event.target)) {
+      if (!enabled) {
+        touchStartRef.current = null;
+        return;
+      }
+
+      lastTouchAtRef.current = Date.now();
+
+      if (isPlayerChromeTarget(event.target)) {
+        actions.revealControls();
         touchStartRef.current = null;
         return;
       }
@@ -76,11 +94,12 @@ export function usePlayerGestures(actions: GestureActions, enabled = true) {
         } else {
           lastTapRef.current = { time: now, x: touch.clientX };
           window.setTimeout(() => {
-            if (lastTapRef.current?.time === now) {
-              actions.toggleControls();
-              lastTapRef.current = null;
+            if (lastTapRef.current?.time !== now) {
+              return;
             }
-          }, 320);
+            lastTapRef.current = null;
+            actions.revealControls();
+          }, 280);
         }
       }
 
@@ -89,5 +108,10 @@ export function usePlayerGestures(actions: GestureActions, enabled = true) {
     [actions, enabled],
   );
 
-  return { onTouchStart, onTouchEnd };
+  /** True while iOS/Android may still synthesize mouse events after a touch. */
+  const shouldIgnoreMouseFromTouch = useCallback(() => {
+    return Date.now() - lastTouchAtRef.current < 900;
+  }, []);
+
+  return { onTouchStart, onTouchEnd, shouldIgnoreMouseFromTouch };
 }

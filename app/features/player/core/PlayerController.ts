@@ -37,7 +37,11 @@ export type PlayerControllerSnapshot = {
 
 export type PlayerControllerCallbacks = {
   onSnapshot: (snapshot: PlayerControllerSnapshot) => void;
-  onPlaybackTick: (tick: { currentTime: number; isPlaying: boolean }) => void;
+  onPlaybackTick: (tick: {
+    currentTime: number;
+    isPlaying: boolean;
+    bufferedEnd?: number;
+  }) => void;
   onFsmTransition: (state: PlayerFsmState) => void;
   onSubtitleLines: (lines: string[]) => void;
   onRecoveryMessage: (message: string) => void;
@@ -96,10 +100,14 @@ export class PlayerController {
       performanceClass: capabilities.performanceClass,
       drm: this.currentSource?.drm ?? null,
       onLowBuffer: () => {
-        this.transition("bufferStart");
+        if (this.transition("bufferStart")) {
+          this.emitSnapshot();
+        }
       },
       onBufferRecovered: () => {
-        this.transition("bufferEnd");
+        if (this.transition("bufferEnd")) {
+          this.emitSnapshot();
+        }
       },
     };
   }
@@ -698,6 +706,16 @@ export class PlayerController {
       this.emitSnapshot();
     };
 
+    const onProgress = () => {
+      // Progressive MP4 grows TimeRanges on `progress`; keep the seek-bar buffer in sync.
+      this.updateBufferHealth();
+      this.callbacks.onPlaybackTick({
+        currentTime: video.currentTime,
+        isPlaying: !video.paused,
+        bufferedEnd: this.readBufferedEnd(),
+      });
+    };
+
     const onTimeUpdate = () => {
       if (video && !video.seeking) {
         this.lastKnownTime = video.currentTime;
@@ -706,6 +724,7 @@ export class PlayerController {
       this.callbacks.onPlaybackTick({
         currentTime: video.currentTime,
         isPlaying: !video.paused,
+        bufferedEnd: this.readBufferedEnd(),
       });
       this.updateBufferHealth();
       this.emitFullSnapshotThrottled();
@@ -713,10 +732,18 @@ export class PlayerController {
 
     const onSeeking = () => {
       this.transition("seekStart");
+      this.emitSnapshot();
     };
 
     const onSeeked = () => {
       this.transition("seekEnd");
+      // MP4 seeks into unbuffered regions often skip a reliable `waiting` event.
+      if (
+        video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA ||
+        this.readBufferAhead() < this.config.lowBufferThresholdSeconds
+      ) {
+        this.transition("bufferStart");
+      }
       this.engine?.syncQualityAfterSeek();
       this.sync.audio.hardResync();
       this.emitSnapshot();
@@ -739,6 +766,7 @@ export class PlayerController {
     video.addEventListener("pause", onPause);
     video.addEventListener("waiting", onWaiting);
     video.addEventListener("playing", onPlaying);
+    video.addEventListener("progress", onProgress);
     video.addEventListener("timeupdate", onTimeUpdate);
     video.addEventListener("seeking", onSeeking);
     video.addEventListener("seeked", onSeeked);
@@ -753,6 +781,7 @@ export class PlayerController {
       video.removeEventListener("pause", onPause);
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("playing", onPlaying);
+      video.removeEventListener("progress", onProgress);
       video.removeEventListener("timeupdate", onTimeUpdate);
       video.removeEventListener("seeking", onSeeking);
       video.removeEventListener("seeked", onSeeked);
@@ -890,6 +919,7 @@ export class PlayerController {
     this.emitSnapshot();
   }
 
+  /** End of the buffered range that contains the playhead (progressive-safe). */
   private readBufferedEnd(): number {
     if (!this.video) {
       return 0;
@@ -901,7 +931,39 @@ export class PlayerController {
         return 0;
       }
 
+      const t = this.video.currentTime;
+      for (let i = 0; i < buffered.length; i += 1) {
+        const start = buffered.start(i);
+        const end = buffered.end(i);
+        if (t >= start - 0.25 && t <= end + 0.05) {
+          return end;
+        }
+      }
+
+      // Seeked ahead of downloaded bytes — report furthest end so the bar still grows.
       return buffered.end(buffered.length - 1);
+    } catch {
+      return 0;
+    }
+  }
+
+  /** Seconds of contiguous media buffered ahead of the playhead. */
+  private readBufferAhead(): number {
+    if (!this.video) {
+      return 0;
+    }
+
+    try {
+      const buffered = this.video.buffered;
+      const t = this.video.currentTime;
+      for (let i = 0; i < buffered.length; i += 1) {
+        const start = buffered.start(i);
+        const end = buffered.end(i);
+        if (t >= start - 0.25 && t <= end + 0.05) {
+          return Math.max(0, end - t);
+        }
+      }
+      return 0;
     } catch {
       return 0;
     }
@@ -913,13 +975,7 @@ export class PlayerController {
     }
 
     try {
-      const buffered = this.video.buffered;
-      if (buffered.length === 0) {
-        return;
-      }
-
-      const end = buffered.end(buffered.length - 1);
-      const ahead = end - this.video.currentTime;
+      const ahead = this.readBufferAhead();
       this.engine?.updateBufferHealth(ahead);
     } catch {
       // SourceBuffer may be torn down during HLS recovery or destroy.

@@ -423,18 +423,26 @@ function PlayerShellComponent({
     enabled: controlsEnabled,
   });
 
-  const { onTouchStart, onTouchEnd } = usePlayerGestures(
-    {
-      pause,
-      isPlaying,
-      seekBy: handleSeekByWithFeedback,
-      setVolume,
-      volume,
-      revealControls,
-      toggleControls,
-    },
-    controlsEnabled,
-  );
+  const { onTouchStart, onTouchEnd, shouldIgnoreMouseFromTouch } =
+    usePlayerGestures(
+      {
+        pause,
+        isPlaying,
+        seekBy: handleSeekByWithFeedback,
+        setVolume,
+        volume,
+        revealControls,
+      },
+      controlsEnabled,
+    );
+
+  const handleMouseMove = useCallback(() => {
+    // iOS synthesizes mousemove after touch; ignore so chrome isn't raced.
+    if (shouldIgnoreMouseFromTouch()) {
+      return;
+    }
+    revealControls();
+  }, [revealControls, shouldIgnoreMouseFromTouch]);
 
   useEffect(() => {
     const syncFullscreen = () => {
@@ -486,7 +494,7 @@ function PlayerShellComponent({
         ref={containerRef}
         data-player-tv={isTv ? "true" : undefined}
         tabIndex={0}
-        onMouseMove={revealControls}
+        onMouseMove={handleMouseMove}
         onFocus={revealControls}
         onTouchStart={onTouchStart}
         onTouchEnd={(e) =>

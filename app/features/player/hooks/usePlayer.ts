@@ -410,20 +410,28 @@ export function usePlayer({
     }, hideDelay);
   }, []);
 
+  const hideControls = useCallback(() => {
+    const state = usePlayerStore.getState();
+    if (!state.isPlaying) {
+      return;
+    }
+    if (controlsTimerRef.current) {
+      window.clearTimeout(controlsTimerRef.current);
+      controlsTimerRef.current = null;
+    }
+    getActions().setShowControls(false);
+    getActions().setOpenMenu(null);
+  }, []);
+
   const toggleControls = useCallback(() => {
     const state = usePlayerStore.getState();
     if (state.isPlaying && state.showControls) {
-      if (controlsTimerRef.current) {
-        window.clearTimeout(controlsTimerRef.current);
-        controlsTimerRef.current = null;
-      }
-      getActions().setShowControls(false);
-      getActions().setOpenMenu(null);
+      hideControls();
       return;
     }
 
     revealControls();
-  }, [revealControls]);
+  }, [hideControls, revealControls]);
 
   const attemptAutoplay = useCallback(async () => {
     const controller = controllerRef.current;
@@ -1076,6 +1084,7 @@ export function usePlayer({
     setSubtitleStyle,
     recover,
     revealControls,
+    hideControls,
     toggleControls,
     cancelAutoplay,
     skipIntro,
