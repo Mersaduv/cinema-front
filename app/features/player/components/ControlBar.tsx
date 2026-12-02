@@ -151,45 +151,42 @@ function ControlBarComponent({
 
   const menuTriggerClass = isTv
     ? "inline-flex h-14 items-center justify-center rounded-xl border border-white/10 bg-black/35 px-5 text-2xl font-bold text-white transition hover:border-white/20 hover:bg-black/50 focus:outline-none focus:ring-4 focus:ring-white"
-    : "inline-flex h-11 max-w-[46vw] items-center justify-center truncate rounded-full border border-white/10 bg-black/35 px-3 text-sm text-white transition hover:border-white/20 hover:bg-black/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] sm:max-w-none sm:px-4";
+    : "inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-black/35 px-3 text-xs text-white transition hover:border-white/20 hover:bg-black/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] sm:h-11 sm:px-4 sm:text-sm";
 
   const playIconClass = isTv ? "h-9 w-9" : "h-8 w-8";
   const smallIconClass = isTv ? "h-9 w-9" : "h-5 w-5";
-  const timeClass = isTv ? "text-2xl font-bold" : "text-sm";
+  const timeClass = isTv ? "text-2xl font-bold" : "text-xs sm:text-sm";
 
   const activeQualityLabel = useMemo(() => {
     if (selectedQuality === -1) {
-      const bandwidthSuffix =
-        currentBandwidthMbps != null && currentBandwidthMbps > 0
-          ? ` · ${currentBandwidthMbps.toFixed(1)} Mbps`
-          : "";
-      return autoQualityLabel
-        ? `خودکار (${autoQualityLabel})${bandwidthSuffix}`
-        : `خودکار${bandwidthSuffix}`;
+      return autoQualityLabel ? `خودکار · ${autoQualityLabel}` : "خودکار";
     }
 
     return qualityOptions.find((o) => o.value === selectedQuality)?.label || "کیفیت";
-  }, [autoQualityLabel, currentBandwidthMbps, qualityOptions, selectedQuality]);
+  }, [autoQualityLabel, qualityOptions, selectedQuality]);
 
   const activeAudioLabel =
-    audioOptions.find((o) => o.value === selectedAudio)?.label || "زبان اصلی";
+    audioOptions.find((o) => o.value === selectedAudio)?.label || "صدا";
 
   const activeSubtitleLabel =
     subtitleOptions.find((o) => o.value === selectedSubtitle)?.label || "خاموش";
 
+  const qualityTriggerLabel = `کیفیت: ${activeQualityLabel}`;
+  const audioTriggerLabel = `صدا: ${activeAudioLabel}`;
   const subtitleTriggerLabel =
     selectedSubtitle >= 0 ? `زیرنویس: ${activeSubtitleLabel}` : "زیرنویس";
 
   return (
-    <div className="space-y-4" data-player-controls>
+    <div className="space-y-2 sm:space-y-4" data-player-controls>
       <SeekBar
         onSeekCommit={onSeekTo}
         onDragStart={onSeekDragStart}
         onDragEnd={onSeekDragEnd}
       />
 
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Compact single stack so landscape phones still show quality/audio/subtitle */}
+      <div className="flex flex-col gap-2 [@media(orientation:landscape)_and_(max-height:500px)]:gap-1.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             data-player-controls
@@ -230,7 +227,7 @@ function ControlBarComponent({
             <HiOutlineFastForward className={smallIconClass} />
           </button>
 
-          <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/35 px-3 py-2 text-white">
+          <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/35 px-2 py-1.5 text-white sm:px-3 sm:py-2">
             <button
               type="button"
               {...tvFocus}
@@ -252,18 +249,18 @@ function ControlBarComponent({
               value={isMuted ? 0 : volume}
               onChange={(e) => onVolumeChange(Number(e.target.value))}
               aria-label="بلندی صدا"
-              className="h-1.5 w-24 accent-[#38bdf8]"
+              className="hidden h-1.5 w-24 accent-[#38bdf8] [@media(orientation:landscape)_and_(max-height:500px)]:hidden md:block"
             />
           </div>
 
           <div
-            className={`rounded-full border border-white/10 bg-black/35 px-3 py-2 text-white ${timeClass}`}
+            className={`rounded-full border border-white/10 bg-black/35 px-2.5 py-1.5 text-white sm:px-3 sm:py-2 ${timeClass}`}
           >
             {formatSeconds(currentTime)} / {formatSeconds(duration)}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-1.5 sm:gap-2">
           {hasSeriesNav && onPrevEpisode ? (
             <button
               type="button"
@@ -291,7 +288,7 @@ function ControlBarComponent({
               menuId="quality"
               title="کیفیت تصویر"
               isOpen={openMenu === "quality"}
-              triggerLabel={`کیفیت: ${activeQualityLabel}`}
+              triggerLabel={qualityTriggerLabel}
               triggerClassName={menuTriggerClass}
               onOpen={() => openMenuExclusive("quality")}
               onClose={closeMenus}
@@ -319,7 +316,7 @@ function ControlBarComponent({
               menuId="audio"
               title="انتخاب صدا"
               isOpen={openMenu === "audio"}
-              triggerLabel={`صدا: ${activeAudioLabel}`}
+              triggerLabel={audioTriggerLabel}
               triggerClassName={menuTriggerClass}
               onOpen={() => openMenuExclusive("audio")}
               onClose={closeMenus}

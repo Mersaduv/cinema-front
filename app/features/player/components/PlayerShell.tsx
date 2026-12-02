@@ -650,7 +650,7 @@ function PlayerShellComponent({
           ) : null}
 
           <div
-            className={`pointer-events-none absolute inset-0 z-30 flex flex-col justify-between bg-[linear-gradient(180deg,rgba(4,12,19,0.75),rgba(4,12,19,0.12)_35%,rgba(4,12,19,0.85))] p-4 transition duration-300 md:p-6 ${
+            className={`pointer-events-none absolute inset-0 z-30 flex flex-col justify-between bg-[linear-gradient(180deg,rgba(4,12,19,0.75),rgba(4,12,19,0.12)_35%,rgba(4,12,19,0.85))] p-3 transition duration-300 [@media(orientation:landscape)_and_(max-height:500px)]:p-2 md:p-6 ${
               controlsInteractive ? "opacity-100" : "opacity-0"
             }`}
           >
