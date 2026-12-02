@@ -10,12 +10,15 @@ import {
 } from "react-icons/hi";
 import {
   HiOutlineBolt,
-  HiOutlineDocumentText,
-  HiOutlineLanguage,
   HiOutlineQueueList,
   HiOutlineRectangleStack,
 } from "react-icons/hi2";
-import { MdOutlineSkipNext, MdPictureInPictureAlt } from "react-icons/md";
+import {
+  MdOutlineClosedCaption,
+  MdOutlineSkipNext,
+  MdPictureInPictureAlt,
+  MdTranslate,
+} from "react-icons/md";
 import { IoPauseSharp, IoPlaySharp } from "react-icons/io5";
 import { PlayerMenu } from "./PlayerMenu";
 import { PlayerMenuRadioOption } from "./PlayerMenuRadioOption";
@@ -328,6 +331,7 @@ function ControlBarComponent({
             )}
           </button>
 
+          {/* Seek ±10s — desktop/tablet only; phones have no room */}
           <button
             type="button"
             data-player-controls
@@ -335,7 +339,7 @@ function ControlBarComponent({
             {...tvFocus}
             onClick={() => onSeekBy(-10)}
             aria-label="عقب ۱۰ ثانیه"
-            className={`${iconButtonClass} [@media(orientation:landscape)_and_(max-height:500px)]:hidden`}
+            className={`${iconButtonClass} hidden md:inline-flex`}
           >
             <HiOutlineRewind className={smallIconClass} />
           </button>
@@ -347,7 +351,7 @@ function ControlBarComponent({
             {...tvFocus}
             onClick={() => onSeekBy(10)}
             aria-label="جلو ۱۰ ثانیه"
-            className={`${iconButtonClass} [@media(orientation:landscape)_and_(max-height:500px)]:hidden`}
+            className={`${iconButtonClass} hidden md:inline-flex`}
           >
             <HiOutlineFastForward className={smallIconClass} />
           </button>
@@ -425,7 +429,7 @@ function ControlBarComponent({
               triggerLabel={subtitleTriggerLabel}
               triggerContent={
                 <MenuIcon>
-                  <HiOutlineDocumentText className={smallIconClass} />
+                  <MdOutlineClosedCaption className={smallIconClass} />
                   <span className="mr-1.5 hidden max-w-[7rem] truncate lg:inline [@media(orientation:landscape)_and_(max-height:500px)]:!hidden">
                     {subtitleTriggerLabel}
                   </span>
@@ -492,7 +496,7 @@ function ControlBarComponent({
               triggerLabel={audioTriggerLabel}
               triggerContent={
                 <MenuIcon>
-                  <HiOutlineLanguage className={smallIconClass} />
+                  <MdTranslate className={smallIconClass} />
                   <span className="mr-1.5 hidden max-w-[6rem] truncate lg:inline [@media(orientation:landscape)_and_(max-height:500px)]:!hidden">
                     {activeAudioLabel}
                   </span>
