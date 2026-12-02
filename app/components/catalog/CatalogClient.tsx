@@ -1,13 +1,11 @@
 "use client";
 
-import { Suspense, useCallback, useMemo, type ReactNode } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import CatalogPage from "./CatalogPage";
 import CatalogFiltersBar from "./CatalogFiltersBar";
 import ActiveFilterChips from "./ActiveFilterChips";
-import CatalogPageSkeleton, {
-  CatalogFiltersBarSkeleton,
-} from "../skeletons/CatalogPageSkeleton";
+import { CatalogFiltersBarSkeleton } from "../skeletons/CatalogPageSkeleton";
 import { useFilterOptions } from "../../hooks/useFilterOptions";
 import { useIsTvCompat } from "../../hooks/useTvCapabilities";
 import { useTvDebouncedReplace } from "../../hooks/useTvDebouncedReplace";
@@ -15,9 +13,8 @@ import { useCatalogInfinite } from "../../hooks/useCatalogInfinite";
 import type { CatalogFiltersState } from "../../lib/catalog/search-params";
 import {
   buildCatalogQueryString,
+  catalogFiltersSignature,
   EMPTY_CATALOG_FILTERS,
-  parseCatalogFilters,
-  parseSearchParamsRecord,
 } from "../../lib/catalog/search-params";
 import { canonicalizeGenreFilterValues } from "../../lib/catalog/genre-filter-options";
 import type { CatalogListItem } from "../../lib/catalog/rest";
@@ -45,61 +42,30 @@ export default function CatalogClient({
   initialError: string;
   latestSliderSlot?: ReactNode;
 }) {
-  return (
-    <Suspense fallback={<CatalogPageSkeleton />}>
-      <CatalogClientInner
-        kind={kind}
-        initialItems={initialItems}
-        initialMeta={initialMeta}
-        initialFilters={initialFilters}
-        initialError={initialError}
-        latestSliderSlot={latestSliderSlot}
-      />
-    </Suspense>
-  );
-}
-
-function CatalogClientInner({
-  kind,
-  initialItems,
-  initialMeta,
-  initialFilters,
-  initialError,
-  latestSliderSlot,
-}: {
-  kind: "movie" | "series";
-  initialItems: CatalogListItem[];
-  initialMeta:
-    | CarouselMeta
-    | {
-        total: number;
-        per_page: number;
-        current_page: number;
-        last_page: number;
-      };
-  initialFilters: CatalogFiltersState;
-  initialError: string;
-  latestSliderSlot?: ReactNode;
-}) {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const isTvCompat = useIsTvCompat();
   const tvReplace = useTvDebouncedReplace();
   const { filterOptions, filterOptionsLoading } = useFilterOptions();
 
-  const queryString = searchParams.toString();
+  // Seed from server props — avoid useSearchParams so hard refresh keeps SSR HTML.
+  const [filters, setFilters] = useState(initialFilters);
+  const initialSignature = catalogFiltersSignature(initialFilters);
 
-  const filters = useMemo(() => {
-    const parsed = parseCatalogFilters(parseSearchParamsRecord(searchParams));
-    return {
-      ...parsed,
+  useEffect(() => {
+    setFilters(initialFilters);
+  }, [initialSignature, initialFilters]);
+
+  const resolvedFilters = useMemo(
+    () => ({
+      ...filters,
       genres: canonicalizeGenreFilterValues(
-        parsed.genres,
+        filters.genres,
         filterOptions.genre_id_aliases ?? {},
       ),
-    };
-  }, [queryString, filterOptions.genre_id_aliases, searchParams]);
+    }),
+    [filters, filterOptions.genre_id_aliases],
+  );
 
   const {
     items,
@@ -111,7 +77,7 @@ function CatalogClientInner({
     loadMore,
   } = useCatalogInfinite({
     kind,
-    filters,
+    filters: resolvedFilters,
     initialItems,
     initialMeta,
     initialFilters,
@@ -121,11 +87,13 @@ function CatalogClientInner({
 
   const applyFilters = useCallback(
     (next: CatalogFiltersState) => {
+      setFilters(next);
       const query = buildCatalogQueryString(next);
       const target = query ? `${pathname}?${query}` : pathname;
+      const currentQuery = buildCatalogQueryString(filters);
       if (
         `${pathname}${query ? `?${query}` : ""}` ===
-        `${pathname}${queryString ? `?${queryString}` : ""}`
+        `${pathname}${currentQuery ? `?${currentQuery}` : ""}`
       ) {
         return;
       }
@@ -137,7 +105,7 @@ function CatalogClientInner({
 
       router.replace(target, { scroll: false });
     },
-    [isTvCompat, pathname, queryString, router, tvReplace],
+    [filters, isTvCompat, pathname, router, tvReplace],
   );
 
   const clearAllFilters = useCallback(() => {
@@ -152,13 +120,13 @@ function CatalogClientInner({
         <>
           <CatalogFiltersBar
             kind={kind}
-            filters={filters}
+            filters={resolvedFilters}
             filterOptions={filterOptions}
             onFiltersChange={applyFilters}
             onClearAll={clearAllFilters}
           />
           <ActiveFilterChips
-            filters={filters}
+            filters={resolvedFilters}
             filterOptions={filterOptions}
             onChange={applyFilters}
             onClearAll={clearAllFilters}

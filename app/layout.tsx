@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import Script from "next/script";
-import { Suspense } from "react";
 import "./globals.css";
 import "./tv-compat.css";
 import Providers from "./providers";
@@ -96,9 +95,7 @@ export default function RootLayout({
         />
       </head>
       <body className={`${iranSansX.variable} font-sans antialiased`}>
-        <Suspense fallback={null}>
-          <Providers>{children}</Providers>
-        </Suspense>
+        <Providers>{children}</Providers>
       </body>
     </html>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { HiMagnifyingGlass, HiAdjustmentsHorizontal } from "react-icons/hi2";
 import CountryFilterDropdown from "./CountryFilterDropdown";
 import FilterDropdown from "./FilterDropdown";
@@ -59,7 +59,6 @@ export default function CatalogFiltersBar({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const urlSearchParams = useSearchParams();
   const isTvUi = useIsTvUi();
   const isTvCompat = useIsTvCompat();
   const capabilities = useTvCapabilities();
@@ -85,13 +84,16 @@ export default function CatalogFiltersBar({
         return;
       }
       const query = buildCatalogQueryString(next);
-      const current = urlSearchParams.toString();
+      const current =
+        typeof window !== "undefined"
+          ? window.location.search.replace(/^\?/, "")
+          : "";
       if (query === current) {
         return;
       }
       router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
     },
-    [onFiltersChange, pathname, router, urlSearchParams],
+    [onFiltersChange, pathname, router],
   );
 
   const commitSearch = useCallback(

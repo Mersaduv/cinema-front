@@ -1,14 +1,12 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import useSWR from "swr";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import ActiveFilterChips from "./ActiveFilterChips";
 import CatalogFiltersBar from "./CatalogFiltersBar";
 import CatalogPage from "./CatalogPage";
-import CatalogPageSkeleton, {
-  CatalogFiltersBarSkeleton,
-} from "../skeletons/CatalogPageSkeleton";
+import { CatalogFiltersBarSkeleton } from "../skeletons/CatalogPageSkeleton";
 import { useFilterOptions } from "../../hooks/useFilterOptions";
 import type { CatalogFiltersState } from "../../lib/catalog/search-params";
 import {
@@ -17,15 +15,12 @@ import {
   buildAnimationGenreLabels,
   DEFAULT_ANIMATION_SUBTYPES,
   fetchAnimationCatalogMerged,
-  parseAnimationCatalogFilters,
-  parseAnimationSubtypes,
   resolveAnimationSubtypeGenreValues,
   withAnimationGenreFilter,
   type AnimationCatalogItem,
   type SelectableAnimationSubtype,
 } from "../../lib/catalog/animation";
 import { EMPTY_CATALOG_FILTERS } from "../../lib/catalog/search-params";
-import { parseSearchParamsRecord } from "../../lib/catalog/search-params";
 import type { PaginationMeta } from "../../lib/catalog/rest";
 import { CATALOG_LIST_SWR_OPTIONS } from "../../lib/swr/public-cache";
 import { resolveVisibleCatalogError } from "../../lib/catalog/catalog-error";
@@ -66,47 +61,19 @@ export default function AnimationCatalogClient({
   initialError: string;
   latestSliderSlot?: ReactNode;
 }) {
-  return (
-    <Suspense fallback={<CatalogPageSkeleton />}>
-      <AnimationCatalogClientInner
-        initialSubtypes={initialSubtypes}
-        initialItems={initialItems}
-        initialMeta={initialMeta}
-        initialFilters={initialFilters}
-        initialError={initialError}
-        latestSliderSlot={latestSliderSlot}
-      />
-    </Suspense>
-  );
-}
-
-function AnimationCatalogClientInner({
-  initialSubtypes,
-  initialItems,
-  initialMeta,
-  initialFilters,
-  initialError,
-  latestSliderSlot,
-}: {
-  initialSubtypes: SelectableAnimationSubtype[];
-  initialItems: AnimationCatalogItem[];
-  initialMeta: PaginationMeta;
-  initialFilters: CatalogFiltersState;
-  initialError: string;
-  latestSliderSlot?: ReactNode;
-}) {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const { filterOptions, filterOptionsLoading } = useFilterOptions();
 
-  const queryString = searchParams.toString();
-  const subtypes = parseAnimationSubtypes(parseSearchParamsRecord(searchParams));
+  // Seed from server — no useSearchParams (avoids empty shell on hard refresh).
+  const [subtypes, setSubtypes] = useState(initialSubtypes);
+  const [filters, setFilters] = useState(initialFilters);
+  const seedSignature = animationCatalogSignature(initialSubtypes, initialFilters, 1);
 
-  const filters = useMemo(
-    () => parseAnimationCatalogFilters(parseSearchParamsRecord(searchParams)),
-    [queryString, searchParams],
-  );
+  useEffect(() => {
+    setSubtypes(initialSubtypes);
+    setFilters(initialFilters);
+  }, [seedSignature, initialSubtypes, initialFilters]);
 
   const subtypeGenreValues = useMemo(
     () => resolveAnimationSubtypeGenreValues(filterOptions, subtypes),
@@ -123,15 +90,13 @@ function AnimationCatalogClientInner({
     [filters, subtypeGenreValues],
   );
 
-  // Infinite scroll: signature ignores page (always accumulate from page 1).
   const fetchSignature = useMemo(
     () => animationCatalogSignature(subtypes, filters, 1),
     [filters, subtypes],
   );
 
-  const initialSignature = useRef(
-    animationCatalogSignature(initialSubtypes, initialFilters, 1),
-  );
+  const initialSignature = useRef(seedSignature);
+  initialSignature.current = seedSignature;
   const isInitialQuery = fetchSignature === initialSignature.current;
   const abortRef = useRef<AbortController | null>(null);
 
@@ -156,7 +121,6 @@ function AnimationCatalogClientInner({
     setIsLoadingMore(false);
   }, [fetchSignature]);
 
-  // Wait for genre id resolution — refetching with raw slugs returns an empty catalog.
   const filterOptionsReady =
     !filterOptionsLoading ||
     filterOptions.movie_genres.length > 0 ||
@@ -292,15 +256,18 @@ function AnimationCatalogClientInner({
 
   const replaceQuery = useCallback(
     (nextSubtypes: SelectableAnimationSubtype[], nextFilters: CatalogFiltersState) => {
+      setSubtypes(nextSubtypes);
+      setFilters(nextFilters);
       const query = buildAnimationCatalogQueryString(nextSubtypes, nextFilters);
       const target = query ? `${pathname}?${query}` : pathname;
-      const current = `${pathname}${queryString ? `?${queryString}` : ""}`;
+      const currentQuery = buildAnimationCatalogQueryString(subtypes, filters);
+      const current = `${pathname}${currentQuery ? `?${currentQuery}` : ""}`;
       if (target === current) {
         return;
       }
       router.replace(target, { scroll: false });
     },
-    [pathname, queryString, router],
+    [filters, pathname, router, subtypes],
   );
 
   const applyFilters = useCallback(
