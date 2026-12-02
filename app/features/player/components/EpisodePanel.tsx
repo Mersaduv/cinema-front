@@ -2,7 +2,8 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { HiOutlineMenuAlt2, HiOutlineXMark } from "react-icons/hi2";
+import { HiOutlineMenuAlt2 } from "react-icons/hi";
+import { HiOutlineXMark } from "react-icons/hi2";
 import { EpisodeStillImage } from "../../../components/images";
 import { useIsTvCompat } from "../../../hooks/useTvCapabilities";
 import { useSeriesEpisodes } from "../../../lib/useSeriesEpisodes";
