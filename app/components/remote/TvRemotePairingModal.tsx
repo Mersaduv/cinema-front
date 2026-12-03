@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { resolveRemoteApiBase } from "../../lib/remote/api";
 import { writeTvRemoteSession } from "../../lib/remote/session-storage";
 
 type SessionPayload = {
@@ -16,8 +17,6 @@ type Props = {
   open: boolean;
   onClose: () => void;
 };
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8005/api";
 
 function toFaDigits(value: string): string {
   return value.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)] ?? d);
@@ -41,7 +40,7 @@ async function postSession(
     headers["X-Cinema-TV-Token"] = tvToken;
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetch(`${resolveRemoteApiBase()}${path}`, {
     method: "POST",
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
