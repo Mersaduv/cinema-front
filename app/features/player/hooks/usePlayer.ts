@@ -5,6 +5,8 @@ import { PlayerController } from "../core/PlayerController";
 import { PlayerRemoteAdapter } from "../services/PlayerRemoteAdapter";
 import { registerPlayerRemoteAdapter } from "../services/playerRemoteRegistry";
 import type { SubtitleLayerHandle } from "../components/SubtitleLayer";
+import { PlayerRemoteAdapter } from "../services/PlayerRemoteAdapter";
+import { registerPlayerRemoteAdapter } from "../services/playerRemoteRegistry";
 import {
   loadPlayerPreferences,
   savePlayerPreferences,
