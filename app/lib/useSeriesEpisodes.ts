@@ -16,15 +16,16 @@ async function fetchSeriesEpisodes(slug: string): Promise<PublicSeriesSeason[]> 
   return response.data.seasons;
 }
 
-/** Shared lazy episode list — same cache/revalidation as series detail page. */
+/** Shared lazy episode list — same cache as series detail; avoid stampede on open. */
 export function useSeriesEpisodes(slug: string, enabled: boolean) {
   return useSWR(
     enabled && slug ? seriesEpisodesSwrKey(slug) : null,
     () => fetchSeriesEpisodes(slug),
     {
-      revalidateOnFocus: true,
+      revalidateOnFocus: false,
       revalidateOnReconnect: true,
-      dedupingInterval: 0,
+      dedupingInterval: 60_000,
+      keepPreviousData: true,
     },
   );
 }

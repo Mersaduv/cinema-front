@@ -69,14 +69,11 @@ export default function ContentDetailSkeleton({ kind }: { kind: "movie" | "serie
             </div>
           </div>
 
-          <div className="flex justify-center pb-10">
-            <div className="h-10 w-10 animate-pulse rounded-full border border-white/10 bg-white/8" />
-          </div>
         </div>
       </section>
 
       <section className="relative z-20 mx-auto w-full max-w-[1820px] px-4 pb-20 pt-8 md:px-7">
-        <div className="sticky top-[126px] z-30 border-b border-white/10 bg-[#05070b]/95 backdrop-blur-xl xl:top-[92px]">
+        <div className="sticky z-30 border-b border-white/10 bg-[#05070b]/95 backdrop-blur-xl top-[var(--site-header-height,4.5rem)]">
           <div className="flex flex-wrap items-center gap-6 overflow-x-auto py-5">
             {Array.from({ length: tabCount }).map((_, index) => (
               <div

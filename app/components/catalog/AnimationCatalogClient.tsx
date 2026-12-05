@@ -1,8 +1,8 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import useSWR from "swr";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import ActiveFilterChips from "./ActiveFilterChips";
 import CatalogFiltersBar from "./CatalogFiltersBar";
 import CatalogPage from "./CatalogPage";
@@ -15,15 +15,12 @@ import {
   buildAnimationGenreLabels,
   DEFAULT_ANIMATION_SUBTYPES,
   fetchAnimationCatalogMerged,
-  parseAnimationCatalogFilters,
-  parseAnimationSubtypes,
   resolveAnimationSubtypeGenreValues,
   withAnimationGenreFilter,
   type AnimationCatalogItem,
   type SelectableAnimationSubtype,
 } from "../../lib/catalog/animation";
 import { EMPTY_CATALOG_FILTERS } from "../../lib/catalog/search-params";
-import { parseSearchParamsRecord } from "../../lib/catalog/search-params";
 import type { PaginationMeta } from "../../lib/catalog/rest";
 import { CATALOG_LIST_SWR_OPTIONS } from "../../lib/swr/public-cache";
 import { resolveVisibleCatalogError } from "../../lib/catalog/catalog-error";
@@ -64,47 +61,19 @@ export default function AnimationCatalogClient({
   initialError: string;
   latestSliderSlot?: ReactNode;
 }) {
-  return (
-    <Suspense fallback={null}>
-      <AnimationCatalogClientInner
-        initialSubtypes={initialSubtypes}
-        initialItems={initialItems}
-        initialMeta={initialMeta}
-        initialFilters={initialFilters}
-        initialError={initialError}
-        latestSliderSlot={latestSliderSlot}
-      />
-    </Suspense>
-  );
-}
-
-function AnimationCatalogClientInner({
-  initialSubtypes,
-  initialItems,
-  initialMeta,
-  initialFilters,
-  initialError,
-  latestSliderSlot,
-}: {
-  initialSubtypes: SelectableAnimationSubtype[];
-  initialItems: AnimationCatalogItem[];
-  initialMeta: PaginationMeta;
-  initialFilters: CatalogFiltersState;
-  initialError: string;
-  latestSliderSlot?: ReactNode;
-}) {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const { filterOptions, filterOptionsLoading } = useFilterOptions();
 
-  const queryString = searchParams.toString();
-  const subtypes = parseAnimationSubtypes(parseSearchParamsRecord(searchParams));
+  // Seed from server — no useSearchParams (avoids empty shell on hard refresh).
+  const [subtypes, setSubtypes] = useState(initialSubtypes);
+  const [filters, setFilters] = useState(initialFilters);
+  const seedSignature = animationCatalogSignature(initialSubtypes, initialFilters, 1);
 
-  const filters = useMemo(
-    () => parseAnimationCatalogFilters(parseSearchParamsRecord(searchParams)),
-    [queryString, searchParams],
-  );
+  useEffect(() => {
+    setSubtypes(initialSubtypes);
+    setFilters(initialFilters);
+  }, [seedSignature, initialSubtypes, initialFilters]);
 
   const subtypeGenreValues = useMemo(
     () => resolveAnimationSubtypeGenreValues(filterOptions, subtypes),
@@ -121,15 +90,13 @@ function AnimationCatalogClientInner({
     [filters, subtypeGenreValues],
   );
 
-  // Infinite scroll: signature ignores page (always accumulate from page 1).
   const fetchSignature = useMemo(
     () => animationCatalogSignature(subtypes, filters, 1),
     [filters, subtypes],
   );
 
-  const initialSignature = useRef(
-    animationCatalogSignature(initialSubtypes, initialFilters, 1),
-  );
+  const initialSignature = useRef(seedSignature);
+  initialSignature.current = seedSignature;
   const isInitialQuery = fetchSignature === initialSignature.current;
   const abortRef = useRef<AbortController | null>(null);
 
@@ -154,9 +121,25 @@ function AnimationCatalogClientInner({
     setIsLoadingMore(false);
   }, [fetchSignature]);
 
+  const filterOptionsReady =
+    !filterOptionsLoading ||
+    filterOptions.movie_genres.length > 0 ||
+    (filterOptions.catalog_genres?.length ?? 0) > 0 ||
+    filterOptions.tv_genres.length > 0;
+
   const { data, isLoading, isValidating } = useSWR(
-    `animation:infinite:${fetchSignature}`,
+    filterOptionsReady || isInitialQuery
+      ? `animation:infinite:${fetchSignature}:${filterOptionsReady ? "ready" : "seed"}`
+      : null,
     async () => {
+      if (!filterOptionsReady && isInitialQuery) {
+        return {
+          items: initialItems,
+          meta: initialMeta,
+          error: initialError,
+        };
+      }
+
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -170,6 +153,19 @@ function AnimationCatalogClientInner({
 
       if (result.error && result.items.length === 0) {
         throw new Error(result.error);
+      }
+
+      if (
+        isInitialQuery &&
+        initialItems.length > 0 &&
+        result.items.length === 0 &&
+        !result.error
+      ) {
+        return {
+          items: initialItems,
+          meta: initialMeta,
+          error: "",
+        };
       }
 
       return result;
@@ -211,7 +207,8 @@ function AnimationCatalogClientInner({
     (fetchSignature !== initialSignature.current || baseItems.length === 0);
 
   const loadMore = useCallback(() => {
-    if (!hasMore || isLoadingMore || isValidating) {
+    // Don't block on isValidating — mobile infinite scroll was stalling at page 1.
+    if (!hasMore || isLoadingMore) {
       return;
     }
 
@@ -253,22 +250,24 @@ function AnimationCatalogClientInner({
     effectiveFilters,
     hasMore,
     isLoadingMore,
-    isValidating,
     meta.last_page,
     nextPage,
   ]);
 
   const replaceQuery = useCallback(
     (nextSubtypes: SelectableAnimationSubtype[], nextFilters: CatalogFiltersState) => {
+      setSubtypes(nextSubtypes);
+      setFilters(nextFilters);
       const query = buildAnimationCatalogQueryString(nextSubtypes, nextFilters);
       const target = query ? `${pathname}?${query}` : pathname;
-      const current = `${pathname}${queryString ? `?${queryString}` : ""}`;
+      const currentQuery = buildAnimationCatalogQueryString(subtypes, filters);
+      const current = `${pathname}${currentQuery ? `?${currentQuery}` : ""}`;
       if (target === current) {
         return;
       }
       router.replace(target, { scroll: false });
     },
-    [pathname, queryString, router],
+    [filters, pathname, router, subtypes],
   );
 
   const applyFilters = useCallback(

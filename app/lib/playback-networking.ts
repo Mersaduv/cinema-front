@@ -19,10 +19,43 @@ export const STREAMING_RESPONSE_HEADERS: Readonly<Record<string, string>> = {
   "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges",
 };
 
-const DEFAULT_CDN_ORIGIN = "http://cinema.af";
+const DEFAULT_CDN_ORIGIN = "https://cinema.af";
 
 export function resolveCdnOrigin(): string {
-  return process.env.NEXT_PUBLIC_CDN_ORIGIN?.trim() || DEFAULT_CDN_ORIGIN;
+  const configured = process.env.NEXT_PUBLIC_CDN_ORIGIN?.trim();
+  if (!configured) {
+    return DEFAULT_CDN_ORIGIN;
+  }
+
+  try {
+    const parsed = new URL(configured);
+    if (
+      parsed.protocol === "http:" &&
+      isCinemaAfHostname(parsed.hostname)
+    ) {
+      parsed.protocol = "https:";
+      return parsed.origin;
+    }
+  } catch {
+    return configured;
+  }
+
+  return configured.replace(/\/$/, "");
+}
+
+function isCinemaAfHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return host === "cinema.af" || host.endsWith(".cinema.af");
+}
+
+/** Public VOD roots served by IIS (/content legacy HLS + /content2 packages). */
+export function isCinemaMediaPath(pathname: string): boolean {
+  return (
+    pathname === "/content" ||
+    pathname.startsWith("/content/") ||
+    pathname === "/content2" ||
+    pathname.startsWith("/content2/")
+  );
 }
 
 /** True when the page and CDN are different origins (host or port). */
@@ -38,20 +71,42 @@ export function pageOriginDiffersFromCdn(): boolean {
   }
 }
 
-/** HLS/DASH packages served from cinema.af/content2 (IIS static files). */
+/** Upgrade http://cinema.af/... → https://... to avoid Mixed Content on HTTPS pages. */
+export function upgradeCinemaAfToHttps(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed || !/^http:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+
+  try {
+    const parsed = new URL(
+      trimmed,
+      typeof window !== "undefined" ? window.location.href : resolveCdnOrigin(),
+    );
+    if (!isCinemaAfHostname(parsed.hostname)) {
+      return trimmed;
+    }
+    parsed.protocol = "https:";
+    return parsed.toString();
+  } catch {
+    return trimmed;
+  }
+}
+
+/** HLS/DASH packages served from cinema.af /content or /content2 (IIS static files). */
 export function isCdnMediaUrl(url: string): boolean {
   try {
     const base =
       typeof window !== "undefined" ? window.location.href : resolveCdnOrigin();
     const parsed = new URL(url, base);
 
-    if (parsed.pathname.startsWith("/content2/")) {
+    if (isCinemaMediaPath(parsed.pathname)) {
       return true;
     }
 
     const cdn = new URL(resolveCdnOrigin());
     return (
-      parsed.hostname === cdn.hostname && parsed.pathname.startsWith("/content2/")
+      parsed.hostname === cdn.hostname && isCinemaMediaPath(parsed.pathname)
     );
   } catch {
     return false;
@@ -59,8 +114,9 @@ export function isCdnMediaUrl(url: string): boolean {
 }
 
 /**
- * Route CDN media through the Next.js /content2 rewrite when the app is on another origin
- * (e.g. http://cinema.af:3000 or http://172.27.86.14:3000) so playback never hits the wrong port.
+ * Keep cinema.af media same-origin (and HTTPS-safe).
+ * Absolute http://cinema.af/content(2)/... on an https page is Mixed Content on mobile
+ * and leaves the player spinner forever.
  */
 export function rewriteCdnUrlForPlayback(url: string): string {
   const trimmed = url.trim();
@@ -69,24 +125,27 @@ export function rewriteCdnUrlForPlayback(url: string): string {
   }
 
   try {
-    const parsed = new URL(trimmed, typeof window !== "undefined" ? window.location.href : resolveCdnOrigin());
-    const cdn = new URL(resolveCdnOrigin());
+    const base =
+      typeof window !== "undefined" ? window.location.href : resolveCdnOrigin();
+    const parsed = new URL(trimmed, base);
 
-    if (
-      parsed.hostname !== cdn.hostname ||
-      !parsed.pathname.startsWith("/content2/")
-    ) {
+    if (!isCinemaAfHostname(parsed.hostname) || !isCinemaMediaPath(parsed.pathname)) {
       return trimmed;
     }
 
-    if (pageOriginDiffersFromCdn()) {
-      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    const relative = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+
+    if (typeof window !== "undefined") {
+      // Always same-origin relative for cinema media — works on https/http and any port.
+      return relative;
     }
+
+    // Server-side: prefer https absolute when we cannot assume request host.
+    parsed.protocol = "https:";
+    return parsed.toString();
   } catch {
     return trimmed;
   }
-
-  return trimmed;
 }
 
 export function isSameOriginMediaRequest(url: string): boolean {
@@ -148,21 +207,22 @@ export function applyPlaybackFetchInit(
   };
 }
 
-/** hls.js load policies — patient with slow last-mile networks. */
+/** hls.js load policies — patient with slow last-mile, but not infinite TTFB. */
 export function createHlsLoadPolicies() {
   const timeoutRetry = {
+    maxNumRetry: 6,
+    retryDelayMs: 1_000,
+    maxRetryDelayMs: 8_000,
+  };
+  const errorRetry = {
     maxNumRetry: 8,
     retryDelayMs: 1_000,
     maxRetryDelayMs: 12_000,
   };
-  const errorRetry = {
-    maxNumRetry: 10,
-    retryDelayMs: 1_000,
-    maxRetryDelayMs: 16_000,
-  };
 
   const defaultPolicy = {
-    maxTimeToFirstByteMs: Infinity,
+    // Mobile Safari/Chrome hang forever if TTFB is Infinity on blocked Mixed Content.
+    maxTimeToFirstByteMs: 30_000,
     maxLoadTimeMs: PLAYBACK_FETCH_TIMEOUT_MS,
     timeoutRetry,
     errorRetry,
@@ -184,6 +244,8 @@ export function createHlsNetworkingConfig(): {
     ...createHlsLoadPolicies(),
     xhrSetup(xhr, url) {
       const rewritten = rewriteCdnUrlForPlayback(url);
+      // hls.js already called open(url); re-open with the HTTPS/same-origin URL.
+      xhr.open("GET", rewritten, true);
       xhr.timeout = PLAYBACK_FETCH_TIMEOUT_MS;
       for (const [key, value] of Object.entries(applyPlaybackRequestHeaders(rewritten))) {
         xhr.setRequestHeader(key, value);
@@ -210,7 +272,16 @@ export function registerShakaPlaybackNetworking(player: {
 
   networking.registerRequestFilter((_type, request) => {
     const uri = request.uris[0];
-    if (!uri || !shouldAttachPlaybackHeaders(uri)) {
+    if (!uri) {
+      return;
+    }
+
+    const rewritten = rewriteCdnUrlForPlayback(uri);
+    if (rewritten !== uri) {
+      request.uris[0] = rewritten;
+    }
+
+    if (!shouldAttachPlaybackHeaders(rewritten)) {
       return;
     }
 

@@ -152,24 +152,39 @@ export default function CatalogPage({
                   />
                   );
                 })}
-                {hasMore ? (
-                  <div
-                    ref={sentinelRef}
-                    className="col-span-full h-px w-full"
-                    aria-hidden
-                  />
-                ) : null}
                 {isLoadingMore
-                  ? Array.from({ length: Math.min(7, gridCols || 7) }).map((_, index) => (
-                      <CatalogPosterCardSkeleton
-                        key={`catalog-more-skel-${index}`}
-                        isSeries={kind === "series"}
-                      />
-                    ))
+                  ? Array.from({ length: Math.min(6, Math.max(2, gridCols || 2)) }).map(
+                      (_, index) => (
+                        <CatalogPosterCardSkeleton
+                          key={`catalog-more-skel-${index}`}
+                          isSeries={kind === "series"}
+                        />
+                      ),
+                    )
                   : null}
               </div>
             )}
           </div>
+
+          {hasMore ? (
+            <div
+              ref={sentinelRef}
+              className="col-span-full flex min-h-16 w-full items-center justify-center py-6"
+              aria-hidden={!isLoadingMore}
+            >
+              {isLoadingMore ? (
+                <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-[#f5c518]" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onLoadMore?.()}
+                  className="rounded-full border border-white/12 bg-white/[0.04] px-5 py-2.5 text-sm text-white/70 transition hover:bg-white/[0.08] hover:text-white"
+                >
+                  بارگذاری بیشتر
+                </button>
+              )}
+            </div>
+          ) : null}
         </div>
 
         {!hasMore && items.length > 0 && !loading ? (

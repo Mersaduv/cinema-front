@@ -88,6 +88,8 @@ export interface PlaybackEngine {
   getAutoLevelLabel(): string;
   setQuality(levelIndex: number): void;
   getManualQuality(): number;
+  /** True while a native quality lock/reload is in flight (suppress stall thrash). */
+  isSwitchingQuality?(): boolean;
   syncQualityAfterSeek(): void;
   setAudioTrack(index: number): void;
   disableManifestAudioTracks(): void;

@@ -1,8 +1,9 @@
 import { buildPlaybackSubtitleUrl, isProgressiveAudioUrl, isProgressiveVideoUrl } from "../utils/format";
 import {
   applyPlaybackFetchInit,
-  pageOriginDiffersFromCdn,
+  isCdnMediaUrl,
   rewriteCdnUrlForPlayback,
+  upgradeCinemaAfToHttps,
 } from "../../../lib/playback-networking";
 import {
   buildHlsManifestProxyUrl,
@@ -66,23 +67,37 @@ export class MediaResolver {
   }
 
   /**
-   * When the app runs on a non-CDN origin (e.g. cinema.af:3000), route the master
-   * playlist through a same-origin proxy that rewrites nested CDN URLs.
+   * Route cinema.af HLS masters through the same-origin playlist proxy so nested
+   * http:// links inside m3u8 bodies are rewritten (critical on mobile HTTPS).
    */
   resolveHlsMasterUrl(url: string): string {
     if (!url) {
       return url;
     }
 
-    if (isProgressiveVideoUrl(url)) {
-      return rewriteCdnUrlForPlayback(url);
+    const upgraded = upgradeCinemaAfToHttps(url);
+
+    if (isProgressiveVideoUrl(upgraded)) {
+      return rewriteCdnUrlForPlayback(upgraded);
     }
 
-    if (pageOriginDiffersFromCdn() && isHlsManifestUrl(url)) {
-      return buildHlsManifestProxyUrl(url);
+    if (
+      typeof window !== "undefined" &&
+      window.location.protocol === "https:" &&
+      isHlsManifestUrl(upgraded) &&
+      isCdnMediaUrl(upgraded)
+    ) {
+      const absolute = (() => {
+        try {
+          return new URL(upgraded, window.location.href).toString();
+        } catch {
+          return upgraded;
+        }
+      })();
+      return buildHlsManifestProxyUrl(upgradeCinemaAfToHttps(absolute));
     }
 
-    return rewriteCdnUrlForPlayback(url);
+    return rewriteCdnUrlForPlayback(upgraded);
   }
 
   /** Build playback manifest bundle for the policy engine. */

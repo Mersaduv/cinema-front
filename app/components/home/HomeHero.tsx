@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
+  startTransition,
   useCallback,
   useEffect,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
@@ -23,6 +26,10 @@ import {
   HOME_FEATURED_SLIDES,
   type FeaturedCatalogItem,
 } from "../../lib/catalog/home";
+import { toClientSafeAssetUrl } from "../../lib/cinema-image";
+import { useResetPlayNavigating } from "../../hooks/useResetPlayNavigating";
+import { navigateToWatch } from "../../lib/navigation/history";
+import { warmupWatchSession } from "../../lib/watch-bootstrap";
 import { TV_FOCUS_RING_CLASS } from "../../lib/tv/focus";
 import {
   viewerPrimaryButtonLgClass,
@@ -37,9 +44,22 @@ const glassNavBtnClass =
   "inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/14 bg-black/50 text-white shadow-[0_8px_28px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl backdrop-saturate-150 transition hover:bg-black/60 hover:border-white/22 active:scale-95";
 
 export default function HomeHero({ items }: { items: FeaturedCatalogItem[] }) {
+  const router = useRouter();
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [playNavigating, setPlayNavigating] = useState(false);
+  const playNavigatingRef = useRef(false);
+  const watchNavCleanupRef = useRef<(() => void) | null>(null);
   const slides = items.slice(0, HOME_FEATURED_SLIDES);
+
+  const resetPlayNavigating = useCallback(() => {
+    playNavigatingRef.current = false;
+    setPlayNavigating(false);
+    watchNavCleanupRef.current?.();
+    watchNavCleanupRef.current = null;
+  }, []);
+
+  useResetPlayNavigating(resetPlayNavigating, playNavigating);
   const touchRef = useRef<{
     pointerId: number;
     startX: number;
@@ -131,15 +151,16 @@ export default function HomeHero({ items }: { items: FeaturedCatalogItem[] }) {
     }
 
     const next = slides[(safeIndex + 1) % slides.length];
-    const href =
+    const href = toClientSafeAssetUrl(
       next?.poster_image?.src ||
-      next?.poster_url ||
-      next?.backdrop_image?.src ||
-      next?.backdrop_image?.original ||
-      next?.backdrop_url ||
-      next?.details.backdrop_url;
+        next?.poster_url ||
+        next?.backdrop_image?.src ||
+        next?.backdrop_image?.original ||
+        next?.backdrop_url ||
+        next?.details.backdrop_url,
+    );
 
-    if (!href?.trim()) {
+    if (!href) {
       return;
     }
 
@@ -223,6 +244,62 @@ export default function HomeHero({ items }: { items: FeaturedCatalogItem[] }) {
   const activeItem = slides[safeIndex] ?? slides[0];
   const metadata = formatFeaturedMetadata(activeItem);
   const statusLabel = activeItem.status_label_fa?.trim() || "اکنون در سینما";
+  const watchHref = buildFeaturedWatchHref(activeItem);
+
+  useEffect(
+    () => () => {
+      watchNavCleanupRef.current?.();
+      watchNavCleanupRef.current = null;
+    },
+    [],
+  );
+
+  const beginWatchNavigation = (href: string) => {
+    if (!href || playNavigatingRef.current) {
+      return;
+    }
+
+    playNavigatingRef.current = true;
+    setPlayNavigating(true);
+    setIsPaused(true);
+
+    const poster =
+      toClientSafeAssetUrl(activeItem.backdrop_url) ||
+      toClientSafeAssetUrl(activeItem.poster_url) ||
+      null;
+
+    warmupWatchSession({
+      href,
+      title: activeItem.title,
+      poster,
+      handoff: true,
+    });
+
+    watchNavCleanupRef.current?.();
+    watchNavCleanupRef.current = navigateToWatch(href, (target) => {
+      startTransition(() => {
+        router.push(target, { scroll: false });
+      });
+    });
+  };
+
+  const handlePlayPointerDown = () => {
+    warmupWatchSession({
+      href: watchHref,
+      title: activeItem.title,
+      poster:
+        toClientSafeAssetUrl(activeItem.backdrop_url) ||
+        toClientSafeAssetUrl(activeItem.poster_url) ||
+        null,
+      handoff: false,
+    });
+    void router.prefetch(watchHref);
+  };
+
+  const handlePlayClick = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    beginWatchNavigation(watchHref);
+  };
 
   return (
     <section
@@ -355,13 +432,30 @@ export default function HomeHero({ items }: { items: FeaturedCatalogItem[] }) {
 
             <div className="flex flex-wrap items-center justify-start gap-3 pt-1 max-md:justify-center">
               <Link
-                href={buildFeaturedWatchHref(activeItem)}
+                href={watchHref}
+                prefetch
                 data-tv-focusable
                 data-home-hero-play
-                className={`${viewerPrimaryButtonLgClass} ${TV_FOCUS_RING_CLASS}`}
+                aria-busy={playNavigating}
+                aria-disabled={playNavigating}
+                onPointerDown={handlePlayPointerDown}
+                onClick={handlePlayClick}
+                className={`${viewerPrimaryButtonLgClass} min-w-[9.5rem] justify-center ${playNavigating ? "pointer-events-none opacity-90" : ""} ${TV_FOCUS_RING_CLASS}`}
               >
-                <HiMiniPlay className="h-6 w-6" />
-                پخش
+                {playNavigating ? (
+                  <>
+                    <span
+                      className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-[#12100a]/25 border-t-[#12100a]"
+                      aria-hidden
+                    />
+                    <span>در حال باز شدن…</span>
+                  </>
+                ) : (
+                  <>
+                    <HiMiniPlay className="h-6 w-6" />
+                    پخش
+                  </>
+                )}
               </Link>
               <Link
                 href={buildFeaturedDetailHref(activeItem)}

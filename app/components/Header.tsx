@@ -41,9 +41,47 @@ export default function Header({ overlay = false, isTv = false }: { overlay?: bo
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [compact, setCompact] = useState(false);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
   const compactRef = useRef(false);
 
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+
+  // Publish live header height so sticky detail tabs sit flush under the site chrome.
+  useEffect(() => {
+    if (isTv) {
+      return;
+    }
+
+    const node = headerRef.current;
+    if (!node || typeof window === "undefined") {
+      return;
+    }
+
+    const publish = () => {
+      const height = Math.ceil(node.getBoundingClientRect().height);
+      if (height > 0) {
+        document.documentElement.style.setProperty(
+          "--site-header-height",
+          `${height}px`,
+        );
+      }
+    };
+
+    publish();
+    const frame = window.requestAnimationFrame(publish);
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => publish())
+        : null;
+    observer?.observe(node);
+    window.addEventListener("resize", publish);
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("resize", publish);
+    };
+  }, [compact, isTv, overlay, pathname]);
 
   useEffect(() => {
     const handlePointerDown = (event: MouseEvent) => {
@@ -102,6 +140,7 @@ export default function Header({ overlay = false, isTv = false }: { overlay?: bo
   return (
     <>
       <header
+        ref={headerRef}
         className={`fixed inset-x-0 top-0 z-50 isolate border-0 text-white transition-[padding,background-color,backdrop-filter,box-shadow] duration-300 ease-out ${headerSurface}`}
         dir="rtl"
         data-header-compact={compact ? "true" : "false"}
@@ -245,7 +284,7 @@ export default function Header({ overlay = false, isTv = false }: { overlay?: bo
 
           <div className={`flex shrink-0 items-center ${compact ? "gap-1.5 xl:gap-2" : "gap-2 xl:gap-3"}`}>
             <a
-              href="http://cinema.af/live/"
+              href="https://cinema.af/live/"
               data-tv-focusable
               className={`inline-flex items-center justify-center gap-2 rounded-2xl bg-[#f5c518] text-sm font-black text-[#12100a] shadow-[0_8px_24px_rgba(245,197,24,0.25)] transition-[height,padding] duration-300 hover:bg-[#e8bb0d] ${TV_FOCUS_RING_CLASS} ${
                 compact ? "h-9 px-2.5 xl:px-3" : "h-10 px-3 xl:h-11 xl:px-4"

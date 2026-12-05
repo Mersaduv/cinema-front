@@ -199,12 +199,18 @@ export function detectDeviceCapabilities(input: CapabilityInput = {}): DeviceCap
       screenWidth >= 1280) ||
     /smart-tv|smarttv|googletv|hbbtv/i.test(ua);
 
+  // iPhone/iPad: Safari Native HLS is far more reliable than hls.js for CDN packages.
+  const isAppleMobileSafari =
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (family === "mobile" && /Mac OS X/i.test(ua) && /Safari/i.test(ua) && !/Chrome|CriOS|FxiOS/i.test(ua));
+
   const preferNativeHls =
     isTv ||
     family === "tizen" ||
     family === "webos" ||
     family === "firetv" ||
     family === "androidtv" ||
+    (isAppleMobileSafari && hasNativeHls) ||
     (!hasMse && hasNativeHls);
 
   const preferWorker =

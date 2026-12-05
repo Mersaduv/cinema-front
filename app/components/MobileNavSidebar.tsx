@@ -34,7 +34,7 @@ const SIDEBAR_GROUPS: NavGroup[] = [
   },
   { label: "کالکشن‌ها", href: "/collections" },
   { label: "کارتون و انیمیشن", href: "/animation" },
-  { label: "پخش زنده", href: "http://cinema.af/live/" },
+  { label: "پخش زنده", href: "https://cinema.af/live/" },
   { label: "درخواست فیلم", href: "/requests/new" },
 ];
 

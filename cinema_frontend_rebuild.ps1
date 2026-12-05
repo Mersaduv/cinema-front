@@ -47,5 +47,5 @@ if (Test-Path $nssm) {
 
 Start-Sleep -Seconds 4
 Get-Service -Name $serviceName | Format-Table Name, Status, StartType -AutoSize
-netstat -ano | findstr "LISTENING" | findstr ":3000 "
+netstat -ano | findstr "LISTENING" | findstr ":3002 "
 Write-Host "Rebuild + restart complete."

@@ -4,22 +4,28 @@ import {
   rewriteM3u8PlaylistBody,
 } from "../../../lib/hls-playlist";
 import { fetchWithPlaybackTimeout } from "../../../lib/playback-fetch";
-import { STREAMING_RESPONSE_HEADERS } from "../../../lib/playback-networking";
+import {
+  isCinemaMediaPath,
+  STREAMING_RESPONSE_HEADERS,
+  upgradeCinemaAfToHttps,
+} from "../../../lib/playback-networking";
 import { isRateLimited } from "../../../lib/simple-rate-limit";
+import { readLocalPublicMediaText } from "../../../lib/local-content-path";
 
 const MANIFEST_HEADERS = {
   ...STREAMING_RESPONSE_HEADERS,
   "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8",
-  "Cache-Control": "no-store",
+  // Short browser/CDN cache — warms detail→watch handoff without stale playlists.
+  "Cache-Control": "public, max-age=30, stale-while-revalidate=60",
 };
 
 function isAllowedManifestSource(src: string): boolean {
   try {
-    const parsed = new URL(src);
+    const parsed = new URL(upgradeCinemaAfToHttps(src));
     const cdn = new URL(resolveCdnOriginForPlaylist());
 
     return (
-      parsed.hostname === cdn.hostname && parsed.pathname.startsWith("/content2/")
+      parsed.hostname === cdn.hostname && isCinemaMediaPath(parsed.pathname)
     );
   } catch {
     return false;
@@ -47,7 +53,9 @@ export async function GET(request: Request) {
     });
   }
 
-  if (!isAllowedManifestSource(src)) {
+  const canonicalSrc = upgradeCinemaAfToHttps(src);
+
+  if (!isAllowedManifestSource(canonicalSrc)) {
     return new Response("Manifest source not allowed", {
       status: 403,
       headers: MANIFEST_HEADERS,
@@ -55,7 +63,16 @@ export async function GET(request: Request) {
   }
 
   try {
-    const upstream = await fetchWithPlaybackTimeout(src, {
+    const localBody = await readLocalPublicMediaText(canonicalSrc);
+    if (localBody != null) {
+      const rewritten = rewriteM3u8PlaylistBody(localBody, canonicalSrc);
+      return new Response(rewritten, {
+        status: 200,
+        headers: MANIFEST_HEADERS,
+      });
+    }
+
+    const upstream = await fetchWithPlaybackTimeout(canonicalSrc, {
       headers: { Accept: "application/vnd.apple.mpegurl, */*" },
       cache: "no-store",
     });
@@ -68,7 +85,7 @@ export async function GET(request: Request) {
     }
 
     const body = await upstream.text();
-    const rewritten = rewriteM3u8PlaylistBody(body, src);
+    const rewritten = rewriteM3u8PlaylistBody(body, canonicalSrc);
 
     return new Response(rewritten, {
       status: 200,

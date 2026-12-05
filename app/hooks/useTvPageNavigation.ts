@@ -13,6 +13,7 @@ import {
   isActivateKey,
   isArrowKey,
   isBackKey,
+  isBrowserHistoryShortcut,
   TV_FOCUSABLE_SELECTOR,
 } from "../lib/tv/focus";
 
@@ -95,7 +96,12 @@ export function useTvPageNavigation(
     const handler = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
 
-      if (isBackKey(event)) {
+      // Never steal Firefox/Chrome history shortcuts (Alt+← / BrowserBack).
+      if (isBrowserHistoryShortcut(event)) {
+        return;
+      }
+
+      if (isBackKey(event, { tvRemote: true })) {
         if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
           return;
         }
@@ -112,6 +118,10 @@ export function useTvPageNavigation(
       }
 
       if (!target || !root.contains(target)) {
+        return;
+      }
+
+      if (event.altKey || event.metaKey || event.ctrlKey) {
         return;
       }
 

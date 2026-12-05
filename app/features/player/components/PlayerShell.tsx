@@ -1,11 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   HiOutlineArrowLeft,
-  HiOutlineArrowRight,
   HiOutlineFastForward,
   HiOutlineMenuAlt3,
   HiOutlineRewind,
@@ -147,6 +145,7 @@ function PlayerShellComponent({
   const subtitleFontColor = usePlayerStore((s) => s.subtitleFontColor);
   const subtitleBackground = usePlayerStore((s) => s.subtitleBackground);
   const [episodePanelOpen, setEpisodePanelOpen] = useState(false);
+  const [episodeOpenSignal, setEpisodeOpenSignal] = useState(0);
   const autoplayCountdown = usePlayerStore((s) => s.autoplayCountdown);
   const showSkipIntro = usePlayerStore((s) => s.showSkipIntro);
   const showSkipRecap = usePlayerStore((s) => s.showSkipRecap);
@@ -165,29 +164,37 @@ function PlayerShellComponent({
     videoRef,
   );
 
+  // Hide spinner as soon as playback has started or metadata+buffer is usable —
+  // waiting for HAVE_CURRENT_DATA felt like a multi-second hang on mobile.
+  const playbackStarted =
+    isPlaying || fsmState === "playing" || fsmState === "paused";
   const awaitingFirstFrame =
     !error &&
     !tvPlayBlocked &&
     fsmState !== "ended" &&
-    !hasCurrentData;
+    !playbackStarted &&
+    !hasCurrentData &&
+    readyState < HTMLMediaElement.HAVE_METADATA;
 
   const showBufferingOverlay =
     !error &&
     !isDraggingSeek &&
     !tvPlayBlocked &&
+    !playbackStarted &&
     (isLoading ||
       isSourceTransitioning ||
       fsmState === "seeking" ||
       fsmState === "idle" ||
       awaitingFirstFrame);
 
-  /** Initial prepare: only the loading spinner — no big Play / chrome. */
+  /**
+   * Initial cold-start only. Never lock chrome during episode switches —
+   * that froze series controls and left a black unresponsive player.
+   */
   const prepareOnlyUi =
     showBufferingOverlay &&
-    (awaitingFirstFrame ||
-      fsmState === "idle" ||
-      isSourceTransitioning);
-
+    !isSourceTransitioning &&
+    (awaitingFirstFrame || fsmState === "idle");
   useWatchProgress({
     media: watchMedia ?? null,
     userId: user?.id != null ? String(user.id) : null,
@@ -288,9 +295,20 @@ function PlayerShellComponent({
     toggleControls();
   }, [isPlaying, revealControls, toggleControls, togglePlay]);
 
+  // Keep chrome visible while mid-playback buffering so the seek-bar spinner is readable.
+  useEffect(() => {
+    if (playbackStarted && isLoading) {
+      revealControls();
+    }
+  }, [isLoading, playbackStarted, revealControls]);
+
   const controlsInteractive =
     !prepareOnlyUi &&
-    (showControls || !isPlaying || openMenu !== null || episodePanelOpen);
+    (showControls ||
+      !isPlaying ||
+      isLoading ||
+      openMenu !== null ||
+      episodePanelOpen);
 
   const goPrevEpisode = useCallback(() => {
     const prev = seriesContext?.prevEpisode;
@@ -343,6 +361,13 @@ function PlayerShellComponent({
       tracker.pause();
     }
 
+    // Prefer history.back() so browser Back and in-player Back share one stack.
+    // Pushing backHref polluted history (Watch ↔ Detail loop), worst on Firefox.
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      router.back();
+      return;
+    }
+
     if (backHref) {
       router.push(backHref);
     } else {
@@ -374,6 +399,7 @@ function PlayerShellComponent({
       volume,
       controlsVisible: showControls,
       menuOpen: openMenu !== null,
+      tvRemote: isTv,
     },
     controlsEnabled,
   );
@@ -399,18 +425,26 @@ function PlayerShellComponent({
     enabled: controlsEnabled,
   });
 
-  const { onTouchStart, onTouchEnd } = usePlayerGestures(
-    {
-      pause,
-      isPlaying,
-      seekBy: handleSeekByWithFeedback,
-      setVolume,
-      volume,
-      revealControls,
-      toggleControls,
-    },
-    controlsEnabled,
-  );
+  const { onTouchStart, onTouchEnd, shouldIgnoreMouseFromTouch } =
+    usePlayerGestures(
+      {
+        pause,
+        isPlaying,
+        seekBy: handleSeekByWithFeedback,
+        setVolume,
+        volume,
+        revealControls,
+      },
+      controlsEnabled,
+    );
+
+  const handleMouseMove = useCallback(() => {
+    // iOS synthesizes mousemove after touch; ignore so chrome isn't raced.
+    if (shouldIgnoreMouseFromTouch()) {
+      return;
+    }
+    revealControls();
+  }, [revealControls, shouldIgnoreMouseFromTouch]);
 
   useEffect(() => {
     const syncFullscreen = () => {
@@ -462,7 +496,7 @@ function PlayerShellComponent({
         ref={containerRef}
         data-player-tv={isTv ? "true" : undefined}
         tabIndex={0}
-        onMouseMove={revealControls}
+        onMouseMove={handleMouseMove}
         onFocus={revealControls}
         onTouchStart={onTouchStart}
         onTouchEnd={(e) =>
@@ -556,7 +590,7 @@ function PlayerShellComponent({
           ) : null}
 
           {showBufferingOverlay ? (
-            <LoadingOverlay elevated={prepareOnlyUi} />
+            <LoadingOverlay elevated={prepareOnlyUi} title={media.title} />
           ) : null}
 
           {seekFeedback ? (
@@ -598,7 +632,7 @@ function PlayerShellComponent({
             />
           ) : null}
 
-          {seriesContext && controlsEnabled ? (
+          {seriesContext ? (
             <EpisodePanel
               nav={{
                 seriesSlug: seriesContext.seriesSlug,
@@ -606,40 +640,51 @@ function PlayerShellComponent({
                 currentSeason: seriesContext.currentSeason,
                 currentEpisode: seriesContext.currentEpisode,
               }}
-              controlsVisible={showControls || !isPlaying}
+              controlsVisible={
+                showControls || !isPlaying || episodePanelOpen || isLoading
+              }
+              onRevealControls={revealControls}
               onOpenChange={setEpisodePanelOpen}
+              openSignal={episodeOpenSignal}
               onSelect={(season, episode) => onEpisodeSelect?.(season, episode)}
             />
           ) : null}
 
           <div
-            className={`pointer-events-none absolute inset-0 z-30 flex flex-col justify-between bg-[linear-gradient(180deg,rgba(4,12,19,0.75),rgba(4,12,19,0.12)_35%,rgba(4,12,19,0.85))] p-4 transition duration-300 md:p-6 ${
+            className={`pointer-events-none absolute inset-0 z-30 flex flex-col justify-between bg-[linear-gradient(180deg,rgba(4,12,19,0.75),rgba(4,12,19,0.12)_35%,rgba(4,12,19,0.85))] p-3 transition duration-300 [@media(orientation:landscape)_and_(max-height:500px)]:p-2 md:p-6 ${
               controlsInteractive ? "opacity-100" : "opacity-0"
             }`}
           >
             {immersive ? (
               <div
-                className={`flex items-start justify-between gap-3 ${
+                className={`flex items-center justify-between gap-3 ${
                   controlsInteractive ? "pointer-events-auto" : ""
                 }`}
-                dir="rtl"
               >
-                {media.title && !seriesContext ? (
-                  <p className="max-w-md truncate text-right text-sm font-bold text-white/90">
+                {backHref ? (
+                  <button
+                    type="button"
+                    onClick={handleBack}
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-black/40 px-3 text-sm text-white transition hover:bg-black/55 [@media(orientation:landscape)_and_(max-height:500px)]:h-9"
+                    aria-label="بازگشت"
+                  >
+                    <HiOutlineArrowLeft className="h-5 w-5" />
+                    <span>بازگشت</span>
+                  </button>
+                ) : (
+                  <div />
+                )}
+                {seriesContext ? (
+                  <p className="truncate text-sm font-semibold text-white/90">
+                    قسمت {seriesContext.currentEpisode.toLocaleString("fa-IR")}
+                  </p>
+                ) : media.title ? (
+                  <p className="max-w-md truncate text-sm font-bold text-white/90">
                     {media.title}
                   </p>
                 ) : (
                   <div />
                 )}
-                {backHref ? (
-                  <Link
-                    href={backHref}
-                    className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white transition hover:bg-black/55"
-                    aria-label="بازگشت"
-                  >
-                    <HiOutlineArrowRight className="h-5 w-5 rotate-180" />
-                  </Link>
-                ) : null}
               </div>
             ) : (
               <div
@@ -657,12 +702,14 @@ function PlayerShellComponent({
                     {media.title || "پخش"}
                   </h2>
                   {backHref ? (
-                    <Link
-                      href={backHref}
+                    <button
+                      type="button"
+                      onClick={handleBack}
                       className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-black/35 text-white"
+                      aria-label="بازگشت"
                     >
                       <HiOutlineArrowLeft className="h-5 w-5" />
-                    </Link>
+                    </button>
                   ) : null}
                 </div>
               </div>
@@ -733,6 +780,14 @@ function PlayerShellComponent({
                 }
                 onPrevEpisode={
                   seriesContext?.prevEpisode ? goPrevEpisode : undefined
+                }
+                onOpenEpisodes={
+                  seriesContext
+                    ? () => {
+                        revealControls();
+                        setEpisodeOpenSignal((value) => value + 1);
+                      }
+                    : undefined
                 }
                 canUsePiP={canUsePiP}
                 hasSeriesNav={Boolean(seriesContext)}

@@ -9,17 +9,44 @@ export const TV_FOCUS_RING_CLASS =
 export const TV_CARD_FOCUS_CLASS =
   "focus-within:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100";
 
-export function isBackKey(event: KeyboardEvent): boolean {
+/** True for browser chrome shortcuts that pages must not steal (esp. Firefox Alt+←). */
+export function isBrowserHistoryShortcut(event: KeyboardEvent): boolean {
+  // Firefox/Chrome: Alt+Arrow = history back/forward — never preventDefault.
   return (
+    event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")
+  );
+}
+
+/**
+ * Escape/Back always count. Platform remote keys (BrowserBack, XF86Back, …)
+ * only when `tvRemote` is true — on desktop Firefox those must reach the UA.
+ */
+export function isBackKey(
+  event: KeyboardEvent,
+  options: { tvRemote?: boolean } = {},
+): boolean {
+  if (isBrowserHistoryShortcut(event)) {
+    return false;
+  }
+
+  if (
     event.key === "Escape" ||
     event.key === "Back" ||
+    event.keyCode === 27
+  ) {
+    return true;
+  }
+
+  if (!options.tvRemote) {
+    return false;
+  }
+
+  return (
     event.key === "BrowserBack" ||
     event.key === "GoBack" ||
     event.key === "XF86Back" ||
     event.keyCode === 461 ||
     event.keyCode === 10009 ||
-    event.keyCode === 8 ||
-    event.keyCode === 27 ||
     event.keyCode === 4
   );
 }

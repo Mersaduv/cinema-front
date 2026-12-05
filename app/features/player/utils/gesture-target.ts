@@ -9,6 +9,7 @@ export function isPlayerChromeTarget(target: EventTarget | null): boolean {
       [
         "[data-player-controls]",
         "[data-player-menu]",
+        "[data-player-menu-panel]",
         "[data-player-menu-item]",
         "[data-player-menu-scroll]",
         "[data-episode-panel]",

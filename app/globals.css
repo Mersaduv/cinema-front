@@ -7,6 +7,10 @@
   --accent-hover: #e8bb0d;
   --accent-soft: #f8d977;
   --accent-foreground: #12100a;
+  /* Fallback until Header measures itself (compact ≈ 4.5rem). */
+  --site-header-height: 4.5rem;
+  /* Tell UA this document is dark-only — reduces Samsung Force Dark remaps. */
+  color-scheme: only dark;
 }
 
 /**
@@ -36,15 +40,25 @@
   width: 42%;
   min-width: 42%;
   max-width: 42%;
-  scroll-snap-align: start;
+  /* Snap only from md up — mobile snap+focus jumps the rail when tapping a card. */
+  scroll-snap-align: none;
+}
+
+@media (min-width: 768px) {
+  .movie-rail-slide {
+    scroll-snap-align: start;
+  }
 }
 
 .catalog-poster-grid {
   display: grid;
-  justify-content: start;
+  /* Center leftover track space (esp. mobile 2-up) instead of sticking to the start edge. */
+  justify-content: center;
+  justify-items: stretch;
   column-gap: 0.75rem;
   row-gap: 1.5rem;
-  grid-template-columns: repeat(auto-fill, minmax(42%, 42%));
+  /* Fill the row evenly on phones — no empty side gutter. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .movie-poster-title {
@@ -77,7 +91,8 @@
     .catalog-poster-grid {
       column-gap: 2.4cqw;
       row-gap: 4cqw;
-      grid-template-columns: repeat(auto-fill, minmax(42cqw, 42cqw));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      justify-content: center;
     }
 
     .movie-poster-title-text {
@@ -102,6 +117,7 @@
       column-gap: 1.4cqw;
       row-gap: 2.8cqw;
       grid-template-columns: repeat(auto-fill, minmax(22cqw, 22cqw));
+      justify-content: center;
     }
 
     .movie-poster-title-text {
@@ -127,6 +143,7 @@
       column-gap: 0.9cqw;
       row-gap: 1.8cqw;
       grid-template-columns: repeat(auto-fill, minmax(13.2cqw, 13.2cqw));
+      justify-content: center;
     }
 
     .movie-poster-title-text {
@@ -185,9 +202,30 @@
 html {
   scroll-behavior: smooth;
   background-color: var(--background);
-  color-scheme: dark;
+  color-scheme: only dark;
   scrollbar-color: rgba(255, 255, 255, 0.22) var(--background);
   scrollbar-gutter: stable;
+}
+
+/*
+ * Brand yellow fills via background-image — Samsung Force Dark remaps
+ * background-color aggressively (yellow → dark orange) but often leaves
+ * linear-gradient image fills closer to the authored color.
+ */
+.brand-accent-fill {
+  background-color: transparent !important;
+  background-image: linear-gradient(var(--accent), var(--accent)) !important;
+  color: var(--accent-foreground) !important;
+}
+
+.brand-accent-fill:hover,
+.brand-accent-fill:focus-visible {
+  background-image: linear-gradient(var(--accent-hover), var(--accent-hover)) !important;
+}
+
+.brand-accent-text {
+  color: var(--accent) !important;
+  -webkit-text-fill-color: var(--accent);
 }
 
 body {

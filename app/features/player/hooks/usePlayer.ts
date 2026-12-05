@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { PlayerController } from "../core/PlayerController";
+import type { SubtitleLayerHandle } from "../components/SubtitleLayer";
 import { PlayerRemoteAdapter } from "../services/PlayerRemoteAdapter";
 import { registerPlayerRemoteAdapter } from "../services/playerRemoteRegistry";
-import type { SubtitleLayerHandle } from "../components/SubtitleLayer";
 import {
   loadPlayerPreferences,
   savePlayerPreferences,
@@ -59,7 +59,7 @@ function waitForSeek(video: HTMLVideoElement, targetTime: number): Promise<void>
     };
 
     const onSeeked = () => finish();
-    const timeoutId = window.setTimeout(finish, 2500);
+    const timeoutId = window.setTimeout(finish, 900);
 
     video.addEventListener("seeked", onSeeked);
   });
@@ -217,15 +217,28 @@ function applyInitialSubtitleTrack(
 
 function resolvePlayerConfig(video: HTMLVideoElement) {
   const caps = detectDeviceCapabilities({ video });
-  if (!caps.isTv) {
-    return DEFAULT_PLAYER_CONFIG;
+  if (caps.isTv) {
+    return {
+      ...DEFAULT_PLAYER_CONFIG,
+      watchdogTimeoutMs: 60_000,
+      maxRecoveryRetries: 10,
+    };
   }
 
-  return {
-    ...DEFAULT_PLAYER_CONFIG,
-    watchdogTimeoutMs: 60_000,
-    maxRecoveryRetries: 10,
-  };
+  // Phones: smallest first segment + faster fail/recover for instant open feel.
+  if (caps.family === "mobile") {
+    return {
+      ...DEFAULT_PLAYER_CONFIG,
+      watchdogTimeoutMs: 22_000,
+      maxRecoveryRetries: 4,
+      coldStartMaxLevel: 0,
+      initialBufferTargetSeconds: 2,
+      steadyBufferTargetSeconds: 18,
+      lowBufferThresholdSeconds: 2,
+    };
+  }
+
+  return DEFAULT_PLAYER_CONFIG;
 }
 
 /** Stable store actions — never subscribe to the full store in this hook. */
@@ -302,7 +315,16 @@ export function usePlayer({
           })),
         ];
 
-        if (qualityOptions.length === 1 && variants.length > 0) {
+        // Native HLS (iPhone) has no MSE levels — expose server variants when present.
+        if (levels.length === 0 && variants.length > 0) {
+          qualityOptions.push(
+            ...variants.map((variant, index) => ({
+              value: index,
+              label: variant.profile_key,
+              detail: `${variant.resolution} • ${Math.round(variant.bandwidth / 1000)} kbps`,
+            })),
+          );
+        } else if (qualityOptions.length === 1 && variants.length > 0) {
           qualityOptions.push(
             ...variants.map((variant, index) => ({
               value: index,
@@ -313,39 +335,49 @@ export function usePlayer({
         }
 
         actions.setQualityOptions(qualityOptions);
-        actions.setAutoQualityLabel(engine.getAutoLevelLabel());
+        actions.setAutoQualityLabel(
+          engine.getAutoLevelLabel() ||
+            (engine.id === "native-hls" ? "Native" : ""),
+        );
       }
 
       const audioTracks = engine.getAudioTracks();
-      if (audioTracks.length > 0) {
+      const mediaAudioTracks = currentMedia.audioTracks;
+      const hasExternalDub = isProgressiveAudioUrl(currentMedia.dubbedAudioUrl);
+
+      if (mediaAudioTracks && mediaAudioTracks.length > 1 && hasExternalDub) {
+        // Prefer catalog dub/original labels over a single native AudioTrack.
         actions.setAudioOptions(
-          audioTracks.map((track, index) => ({
-            value: index,
-            label: normalizeAudioOptionLabel(
-              currentMedia.audioTracks?.[index]?.label || track.name || track.lang,
-              currentMedia.audioTracks?.[index]?.language || track.lang,
-            ),
-            language: track.lang,
-          })),
-        );
-      } else if (
-        currentMedia.audioTracks &&
-        currentMedia.audioTracks.length > 0 &&
-        (engine.id === "progressive" ||
-          isProgressiveAudioUrl(currentMedia.dubbedAudioUrl))
-      ) {
-        actions.setAudioOptions(
-          currentMedia.audioTracks.map((track, index) => ({
+          mediaAudioTracks.map((track, index) => ({
             value: index,
             label: normalizeAudioOptionLabel(track.label, track.language),
             language: track.language,
           })),
         );
-      } else if (isProgressiveAudioUrl(currentMedia.dubbedAudioUrl)) {
+      } else if (hasExternalDub && (!audioTracks.length || audioTracks.length < 2)) {
         actions.setAudioOptions([
           { value: 0, label: "زبان اصلی", language: "und" },
           { value: 1, label: "دوبله فارسی", language: "fa" },
         ]);
+      } else if (audioTracks.length > 0) {
+        actions.setAudioOptions(
+          audioTracks.map((track, index) => ({
+            value: index,
+            label: normalizeAudioOptionLabel(
+              mediaAudioTracks?.[index]?.label || track.name || track.lang,
+              mediaAudioTracks?.[index]?.language || track.lang,
+            ),
+            language: track.lang,
+          })),
+        );
+      } else if (mediaAudioTracks && mediaAudioTracks.length > 0) {
+        actions.setAudioOptions(
+          mediaAudioTracks.map((track, index) => ({
+            value: index,
+            label: normalizeAudioOptionLabel(track.label, track.language),
+            language: track.language,
+          })),
+        );
       } else if (engine.id === "progressive") {
         actions.setAudioOptions([]);
       }
@@ -365,6 +397,8 @@ export function usePlayer({
             language: track.lang,
           })),
         ]);
+      } else {
+        actions.setSubtitleOptions([]);
       }
     },
     [],
@@ -386,25 +420,41 @@ export function usePlayer({
     controlsTimerRef.current = window.setTimeout(() => {
       const state = usePlayerStore.getState();
       if (state.isPlaying && state.openMenu === null) {
-        getActions().setShowControls(false);
+        // Keep chrome up while stalled so the seek-bar spinner stays visible.
+        const stalled =
+          state.fsmState === "buffering" ||
+          state.fsmState === "loading" ||
+          state.fsmState === "recovering" ||
+          state.fsmState === "seeking";
+        if (!stalled) {
+          getActions().setShowControls(false);
+        }
       }
     }, hideDelay);
+  }, []);
+
+  const hideControls = useCallback(() => {
+    const state = usePlayerStore.getState();
+    if (!state.isPlaying) {
+      return;
+    }
+    if (controlsTimerRef.current) {
+      window.clearTimeout(controlsTimerRef.current);
+      controlsTimerRef.current = null;
+    }
+    getActions().setShowControls(false);
+    getActions().setOpenMenu(null);
   }, []);
 
   const toggleControls = useCallback(() => {
     const state = usePlayerStore.getState();
     if (state.isPlaying && state.showControls) {
-      if (controlsTimerRef.current) {
-        window.clearTimeout(controlsTimerRef.current);
-        controlsTimerRef.current = null;
-      }
-      getActions().setShowControls(false);
-      getActions().setOpenMenu(null);
+      hideControls();
       return;
     }
 
     revealControls();
-  }, [revealControls]);
+  }, [hideControls, revealControls]);
 
   const attemptAutoplay = useCallback(async () => {
     const controller = controllerRef.current;
@@ -779,8 +829,15 @@ export function usePlayer({
           : undefined,
       );
     });
-    controller.eventBus.on("levelSwitched", () => {
-      getActions().setAutoQualityLabel(controller.getEngine().getAutoLevelLabel());
+    controller.eventBus.on("levelSwitched", (payload) => {
+      const level = (payload as { level?: number } | undefined)?.level;
+      const actions = getActions();
+      actions.setAutoQualityLabel(controller.getEngine().getAutoLevelLabel());
+      // Native HLS may fall back to auto (-1) after a failed lock — keep UI in sync.
+      if (typeof level === "number") {
+        actions.setSelectedQuality(level);
+        savePlayerPreferences({ qualityLevel: level });
+      }
     });
 
     controller.eventBus.on("abrDecision", (payload) => {
@@ -855,10 +912,10 @@ export function usePlayer({
         return;
       }
 
-      // Progressive MP4 should start almost immediately; HLS may need a bit longer.
+      // Progressive MP4 should start almost immediately; HLS fallback is a safety net only.
       startupFallbackTimerRef.current = window.setTimeout(() => {
         void runStartupPlayback();
-      }, isProgressiveOnly ? 1200 : 5000);
+      }, isProgressiveOnly ? 800 : 2200);
     };
 
     const onStartupReady = () => {
@@ -1061,6 +1118,7 @@ export function usePlayer({
     setSubtitleStyle,
     recover,
     revealControls,
+    hideControls,
     toggleControls,
     cancelAutoplay,
     skipIntro,

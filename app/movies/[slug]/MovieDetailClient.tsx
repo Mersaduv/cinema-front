@@ -14,7 +14,11 @@ import {
   defaultReviewSummary,
 } from "../../lib/reviews";
 import { moviesService, type PublicMovie, type PublicMovieListItem } from "../../lib/movies";
-import { prefetchPlaybackManifest } from "../../lib/watch-bootstrap";
+import {
+  prefetchPlaybackManifest,
+  preloadMovieBootstrap,
+  prefetchPlayerBundle,
+} from "../../lib/watch-bootstrap";
 
 export default function MovieDetailClient({
   movie: initialMovie,
@@ -63,29 +67,14 @@ export default function MovieDetailClient({
     link.href = `/watch/${initialMovie.slug}`;
     document.head.appendChild(link);
 
-    const prefetchPlayer = () => {
-      void import("../../components/player/HlsVideoPlayer").catch(() => {
-        // Stale chunk after rebuild — ignore; watch page will load fresh assets.
-      });
-    };
-
-    let idleId: number | undefined;
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-
-    if (typeof window.requestIdleCallback === "function") {
-      idleId = window.requestIdleCallback(prefetchPlayer, { timeout: 2000 });
-    } else {
-      timeoutId = setTimeout(prefetchPlayer, 500);
-    }
+    // Warm player + REST playback before the user taps — critical on ~1Mbps.
+    prefetchPlayerBundle();
+    void preloadMovieBootstrap(initialMovie.slug).catch(() => {
+      // Auth / missing playback — ignore on detail.
+    });
 
     return () => {
       link.remove();
-      if (idleId !== undefined) {
-        window.cancelIdleCallback(idleId);
-      }
-      if (timeoutId !== undefined) {
-        window.clearTimeout(timeoutId);
-      }
     };
   }, [initialMovie.slug]);
 

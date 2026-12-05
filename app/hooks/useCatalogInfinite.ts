@@ -130,6 +130,15 @@ export function useCatalogInfinite({
     cursorCacheRef.current.clear();
   }, [filterSignature]);
 
+  const initialFallback = useMemo(
+    () => ({
+      items: initialItems,
+      meta: toCarouselMeta(initialMeta, pageSize),
+      error: initialError,
+    }),
+    [initialError, initialItems, initialMeta, pageSize],
+  );
+
   const { data, isLoading, isValidating, error: swrError } = useSWR(
     `${kind}:infinite:${filterSignature}`,
     async () => {
@@ -150,6 +159,20 @@ export function useCatalogInfinite({
         throw new Error(result.error);
       }
 
+      // Keep SSR seed when a same-query client refetch spuriously returns empty.
+      if (
+        isInitialQuery &&
+        initialItems.length > 0 &&
+        result.items.length === 0 &&
+        !result.error
+      ) {
+        return {
+          items: initialItems,
+          meta: toCarouselMeta(initialMeta, pageSize),
+          error: "",
+        };
+      }
+
       return {
         items: result.items,
         meta: result.meta as CarouselMeta,
@@ -157,13 +180,7 @@ export function useCatalogInfinite({
       };
     },
     {
-      fallbackData: isInitialQuery
-        ? {
-            items: initialItems,
-            meta: toCarouselMeta(initialMeta, pageSize),
-            error: initialError,
-          }
-        : undefined,
+      fallbackData: isInitialQuery ? initialFallback : undefined,
       ...CATALOG_LIST_SWR_OPTIONS,
     },
   );
@@ -183,23 +200,25 @@ export function useCatalogInfinite({
   );
 
   const meta = tailMeta ?? baseMeta;
-  const hasMore = Boolean(meta.has_more && meta.next_cursor);
+  const inferredHasMore =
+    (meta.current_page ?? 1) * (meta.per_page || pageSize) < (meta.total || 0);
+  const hasMore = Boolean(meta.has_more || inferredHasMore);
   const isFilterLoading =
     (isLoading || isValidating) &&
     extraItems.length === 0 &&
     (filterSignature !== initialSignature.current || baseItems.length === 0);
 
   const loadMore = useCallback(() => {
-    if (!hasMore || isLoadingMore || isValidating) {
+    // Do not gate on isValidating — SWR page-1 revalidate was blocking mobile scroll loads.
+    if (!hasMore || isLoadingMore) {
       return;
     }
 
     const cursor = meta.next_cursor;
-    if (!cursor) {
-      return;
-    }
-
-    const cacheKey = `${filterSignature}:${cursor}`;
+    const nextPage = (meta.current_page || 1) + 1;
+    const cacheKey = cursor
+      ? `${filterSignature}:cursor:${cursor}`
+      : `${filterSignature}:page:${nextPage}`;
     const cached = cursorCacheRef.current.get(cacheKey);
     if (cached) {
       setExtraItems((current) => mergeUniqueItems(current, cached.items, itemKey));
@@ -218,10 +237,23 @@ export function useCatalogInfinite({
     const fetcher =
       kind === "movie" ? fetchMoviesCatalogRest : fetchSeriesCatalogRest;
 
-    void fetcher(carouselFilters, 1, pageSize, undefined, { cursor })
+    const request = cursor
+      ? fetcher(carouselFilters, 1, pageSize, undefined, { cursor })
+      : fetcher(carouselFilters, nextPage, pageSize);
+
+    void request
       .then((result) => {
         if (result.error) {
           setLoadMoreError(result.error);
+          return;
+        }
+
+        if (result.items.length === 0) {
+          setTailMeta({
+            ...(result.meta as CarouselMeta),
+            has_more: false,
+            next_cursor: null,
+          });
           return;
         }
 
@@ -245,12 +277,13 @@ export function useCatalogInfinite({
         setIsLoadingMore(false);
       });
   }, [
+    filterSignature,
     filters,
     hasMore,
     isLoadingMore,
-    isValidating,
     itemKey,
     kind,
+    meta.current_page,
     meta.next_cursor,
     pageSize,
   ]);

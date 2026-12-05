@@ -1,3 +1,9 @@
+import {
+  buildSingleVariantMasterBody,
+  isHlsManifestUrl,
+  parseHlsMasterVariants,
+} from "../../../lib/hls-playlist";
+import { applyPlaybackFetchInit } from "../../../lib/playback-networking";
 import { buildPlaybackSubtitleUrl } from "../utils/format";
 import type { PlaybackEngine, EngineOptions, EngineId } from "../types/playback.types";
 import type {
@@ -17,7 +23,8 @@ type HtmlVideoWithAudioTracks = HTMLVideoElement & {
 };
 
 /**
- * Native HLS adapter — preferred on TV browsers without stable MSE.
+ * Native HLS adapter — preferred on Apple mobile / TV without stable MSE.
+ * Parses the master playlist so quality options work outside hls.js.
  */
 export class NativeHlsEngine implements PlaybackEngine {
   readonly id: EngineId = "native-hls";
@@ -26,6 +33,19 @@ export class NativeHlsEngine implements PlaybackEngine {
   private trackEl: HTMLTrackElement | null = null;
   private onLoadedMetadata: (() => void) | null = null;
   private onCanPlay: (() => void) | null = null;
+  private masterSrc = "";
+  private masterBody = "";
+  private levels: EngineLevel[] = [];
+  private variantUrls: string[] = [];
+  private manualQuality = -1;
+  /** Active playback URL while a fixed quality is locked (blob master or ABR master). */
+  private lockedPlaybackUrl: string | null = null;
+  private levelsAbort: AbortController | null = null;
+  private levelsLoadToken = 0;
+  private qualitySwitchToken = 0;
+  private qualitySwitching = false;
+  private qualityCleanup: (() => void) | null = null;
+  private objectUrlToRevoke: string | null = null;
 
   constructor(private readonly options: EngineOptions) {}
 
@@ -45,6 +65,13 @@ export class NativeHlsEngine implements PlaybackEngine {
   attach(video: HTMLVideoElement, src: string): void {
     this.destroy();
     this.video = video;
+    this.masterSrc = src;
+    this.masterBody = "";
+    this.manualQuality = -1;
+    this.lockedPlaybackUrl = null;
+    this.levels = [];
+    this.variantUrls = [];
+    this.qualitySwitching = false;
 
     const caps = detectDeviceCapabilities({ video });
     const mimeType = this.getManifestMimeType(caps.family);
@@ -55,6 +82,7 @@ export class NativeHlsEngine implements PlaybackEngine {
 
     video.src = src;
     video.load();
+    void this.loadMasterLevels(src);
 
     this.onLoadedMetadata = () => {
       this.options.eventBus.emit("manifestParsed");
@@ -106,6 +134,13 @@ export class NativeHlsEngine implements PlaybackEngine {
   }
 
   destroy(): void {
+    this.levelsAbort?.abort();
+    this.levelsAbort = null;
+    this.levelsLoadToken += 1;
+    this.qualitySwitchToken += 1;
+    this.qualityCleanup?.();
+    this.qualityCleanup = null;
+    this.revokeObjectUrl();
     this.removeSubtitle();
 
     if (this.video) {
@@ -124,10 +159,17 @@ export class NativeHlsEngine implements PlaybackEngine {
     this.video = null;
     this.onLoadedMetadata = null;
     this.onCanPlay = null;
+    this.masterSrc = "";
+    this.masterBody = "";
+    this.levels = [];
+    this.variantUrls = [];
+    this.manualQuality = -1;
+    this.lockedPlaybackUrl = null;
+    this.qualitySwitching = false;
   }
 
   getLevels(): EngineLevel[] {
-    return [];
+    return this.levels;
   }
 
   getAudioTracks(): EngineAudioTrack[] {
@@ -165,19 +207,237 @@ export class NativeHlsEngine implements PlaybackEngine {
   }
 
   getCurrentLevel(): number {
-    return -1;
+    return this.manualQuality;
   }
 
   getAutoLevelLabel(): string {
-    return "";
+    if (this.manualQuality >= 0) {
+      const level = this.levels[this.manualQuality];
+      return level?.height ? `${level.height}p` : "دستی";
+    }
+    return this.levels.length > 0 ? "Native ABR" : "";
   }
 
-  setQuality(): void {
-    // Native HLS ABR is handled by the platform decoder.
+  /**
+   * Lock quality with a one-variant master (preserves audio MEDIA groups).
+   * Never leave Safari on a bare media playlist — that path errors on iPhone.
+   */
+  setQuality(levelIndex: number): void {
+    if (!this.video || !this.masterSrc) {
+      return;
+    }
+
+    const normalized = levelIndex < 0 ? -1 : levelIndex;
+    if (normalized === this.manualQuality && !this.qualitySwitching) {
+      return;
+    }
+
+    if (normalized >= 0 && !this.variantUrls[normalized]) {
+      return;
+    }
+
+    const resumeAt = Number.isFinite(this.video.currentTime)
+      ? this.video.currentTime
+      : 0;
+    const wasPlaying = !this.video.paused;
+    const token = ++this.qualitySwitchToken;
+    this.qualityCleanup?.();
+    this.qualitySwitching = true;
+    this.manualQuality = normalized;
+
+    let nextSrc = this.masterSrc;
+    if (normalized < 0) {
+      this.revokeObjectUrl();
+      this.lockedPlaybackUrl = null;
+    } else {
+      nextSrc =
+        this.createLockedMasterUrl(normalized) ||
+        this.toAbsoluteUrl(this.variantUrls[normalized]) ||
+        this.masterSrc;
+      this.lockedPlaybackUrl = nextSrc;
+    }
+
+    try {
+      this.video.pause();
+    } catch {
+      // ignore
+    }
+
+    this.video.src = nextSrc;
+    this.video.load();
+
+    let settled = false;
+    let canPlayHandler: (() => void) | null = null;
+    let errorHandler: (() => void) | null = null;
+    let timeoutId = 0;
+    let graceId = 0;
+
+    const cleanupListeners = () => {
+      if (canPlayHandler && this.video) {
+        this.video.removeEventListener("canplay", canPlayHandler);
+        this.video.removeEventListener("loadeddata", canPlayHandler);
+      }
+      if (errorHandler && this.video) {
+        this.video.removeEventListener("error", errorHandler);
+      }
+      if (timeoutId) {
+        window.clearTimeout(timeoutId);
+      }
+      canPlayHandler = null;
+      errorHandler = null;
+      timeoutId = 0;
+    };
+
+    const releaseSwitchGuard = () => {
+      if (token !== this.qualitySwitchToken) {
+        return;
+      }
+      this.qualitySwitching = false;
+      this.qualityCleanup = null;
+    };
+
+    const finish = (level: number) => {
+      if (token !== this.qualitySwitchToken || settled) {
+        return;
+      }
+      settled = true;
+      cleanupListeners();
+      this.manualQuality = level;
+      if (level < 0) {
+        this.lockedPlaybackUrl = null;
+        this.revokeObjectUrl();
+      }
+      this.options.eventBus.emit("levelSwitched", { level });
+      // Keep ignoring transient Safari errors briefly after settle.
+      graceId = window.setTimeout(releaseSwitchGuard, 3000);
+      this.qualityCleanup = () => {
+        window.clearTimeout(graceId);
+        cleanupListeners();
+      };
+    };
+
+    const startPlayback = () => {
+      if (token !== this.qualitySwitchToken || !this.video) {
+        return;
+      }
+
+      if (wasPlaying) {
+        void this.video
+          .play()
+          .then(() => finish(this.manualQuality))
+          .catch(() => finish(this.manualQuality));
+      } else {
+        finish(this.manualQuality);
+      }
+    };
+
+    const resumeAfterReady = () => {
+      if (settled || token !== this.qualitySwitchToken || !this.video) {
+        return;
+      }
+
+      cleanupListeners();
+
+      if (resumeAt > 0.35) {
+        const onSeeked = () => {
+          this.video?.removeEventListener("seeked", onSeeked);
+          startPlayback();
+        };
+        this.video.addEventListener("seeked", onSeeked);
+        try {
+          this.video.currentTime = resumeAt;
+        } catch {
+          startPlayback();
+          return;
+        }
+        window.setTimeout(() => {
+          if (token === this.qualitySwitchToken && !settled) {
+            this.video?.removeEventListener("seeked", onSeeked);
+            startPlayback();
+          }
+        }, 1600);
+        return;
+      }
+
+      startPlayback();
+    };
+
+    const revertToAuto = () => {
+      if (settled || token !== this.qualitySwitchToken || !this.video) {
+        return;
+      }
+
+      this.manualQuality = -1;
+      this.lockedPlaybackUrl = null;
+      this.revokeObjectUrl();
+      this.video.src = this.masterSrc;
+      this.video.load();
+
+      const onReady = () => {
+        this.video?.removeEventListener("canplay", onReady);
+        this.video?.removeEventListener("loadeddata", onReady);
+        if (resumeAt > 0.35 && this.video) {
+          try {
+            this.video.currentTime = resumeAt;
+          } catch {
+            // ignore
+          }
+        }
+        if (wasPlaying && this.video) {
+          void this.video
+            .play()
+            .then(() => finish(-1))
+            .catch(() => finish(-1));
+        } else {
+          finish(-1);
+        }
+      };
+
+      this.video.addEventListener("canplay", onReady);
+      this.video.addEventListener("loadeddata", onReady);
+      window.setTimeout(() => {
+        if (token === this.qualitySwitchToken && !settled) {
+          onReady();
+        }
+      }, 3500);
+    };
+
+    canPlayHandler = () => {
+      resumeAfterReady();
+    };
+
+    errorHandler = () => {
+      // Lock failed — fall back to ABR master instead of fatal recovery.
+      revertToAuto();
+    };
+
+    this.video.addEventListener("canplay", canPlayHandler);
+    this.video.addEventListener("loadeddata", canPlayHandler);
+    this.video.addEventListener("error", errorHandler);
+
+    timeoutId = window.setTimeout(() => {
+      if (token !== this.qualitySwitchToken || settled || !this.video) {
+        return;
+      }
+      if (normalized >= 0 && (this.video.error || this.video.readyState < 2)) {
+        revertToAuto();
+        return;
+      }
+      resumeAfterReady();
+    }, 4500);
+
+    this.qualityCleanup = () => {
+      window.clearTimeout(graceId);
+      cleanupListeners();
+    };
   }
 
   getManualQuality(): number {
-    return -1;
+    return this.manualQuality;
+  }
+
+  isSwitchingQuality(): boolean {
+    return this.qualitySwitching;
   }
 
   syncQualityAfterSeek(): void {}
@@ -241,15 +501,32 @@ export class NativeHlsEngine implements PlaybackEngine {
       return;
     }
 
-    const src = this.video.src;
+    const src =
+      this.manualQuality >= 0 && this.lockedPlaybackUrl
+        ? this.lockedPlaybackUrl
+        : this.masterSrc || this.video.currentSrc || this.video.src;
     if (!src) {
       return;
     }
 
-    const time = this.video.currentTime;
+    const time = Number.isFinite(this.video.currentTime)
+      ? this.video.currentTime
+      : 0;
     this.video.src = src;
     this.video.load();
-    this.video.currentTime = time;
+    if (time > 0.25) {
+      const onMeta = () => {
+        this.video?.removeEventListener("loadedmetadata", onMeta);
+        if (this.video) {
+          try {
+            this.video.currentTime = time;
+          } catch {
+            // ignore
+          }
+        }
+      };
+      this.video.addEventListener("loadedmetadata", onMeta);
+    }
   }
 
   recoverMedia(): void {
@@ -268,6 +545,121 @@ export class NativeHlsEngine implements PlaybackEngine {
 
   usesNativeSubtitleTrack(): boolean {
     return true;
+  }
+
+  private createLockedMasterUrl(variantIndex: number): string | null {
+    const variantUrl = this.variantUrls[variantIndex];
+    const level = this.levels[variantIndex];
+    if (!variantUrl || !level) {
+      return null;
+    }
+
+    const absoluteVariant = this.toAbsoluteUrl(variantUrl) || variantUrl;
+    const body = this.masterBody
+      ? buildSingleVariantMasterBody(this.masterBody, this.masterSrc, absoluteVariant, {
+          bandwidth: level.bitrate || 1,
+          width: level.width,
+          height: level.height,
+        })
+      : [
+          "#EXTM3U",
+          "#EXT-X-VERSION:3",
+          `#EXT-X-STREAM-INF:BANDWIDTH=${Math.max(1, Math.round(level.bitrate || 1))}${
+            (level.width ?? 0) > 0 && (level.height ?? 0) > 0
+              ? `,RESOLUTION=${level.width}x${level.height}`
+              : ""
+          }`,
+          absoluteVariant,
+          "",
+        ].join("\n");
+
+    this.revokeObjectUrl();
+    const blob = new Blob([body], {
+      type: "application/vnd.apple.mpegurl",
+    });
+    this.objectUrlToRevoke = URL.createObjectURL(blob);
+    return this.objectUrlToRevoke;
+  }
+
+  private revokeObjectUrl(): void {
+    if (this.objectUrlToRevoke) {
+      URL.revokeObjectURL(this.objectUrlToRevoke);
+      this.objectUrlToRevoke = null;
+    }
+  }
+
+  private toAbsoluteUrl(url: string): string | null {
+    if (!url) {
+      return null;
+    }
+    try {
+      return new URL(
+        url,
+        typeof window !== "undefined" ? window.location.href : url,
+      ).toString();
+    } catch {
+      return url;
+    }
+  }
+
+  private async loadMasterLevels(src: string): Promise<void> {
+    const canFetchMaster =
+      isHlsManifestUrl(src) || src.includes("/edge/playback/manifest");
+    if (!canFetchMaster) {
+      return;
+    }
+
+    this.levelsAbort?.abort();
+    const controller = new AbortController();
+    this.levelsAbort = controller;
+    const token = ++this.levelsLoadToken;
+
+    try {
+      const response = await fetch(
+        src,
+        applyPlaybackFetchInit(src, {
+          method: "GET",
+          headers: {
+            Accept: "application/vnd.apple.mpegurl,application/x-mpegURL,*/*",
+          },
+          signal: controller.signal,
+          cache: "no-store",
+        }),
+      );
+
+      if (!response.ok) {
+        return;
+      }
+
+      const body = await response.text();
+      if (token !== this.levelsLoadToken) {
+        return;
+      }
+
+      this.masterBody = body;
+
+      if (!body.includes("#EXT-X-STREAM-INF")) {
+        return;
+      }
+
+      const variants = parseHlsMasterVariants(body, src);
+      if (variants.length === 0) {
+        return;
+      }
+
+      this.levels = variants.map((variant, index) => ({
+        index,
+        width: variant.width,
+        height: variant.height,
+        bitrate: variant.bandwidth,
+      }));
+      this.variantUrls = variants.map((variant) => variant.url);
+      this.options.eventBus.emit("levelsUpdated");
+    } catch (error) {
+      if ((error as { name?: string } | null)?.name === "AbortError") {
+        return;
+      }
+    }
   }
 
   private activateSubtitleTrack(index: number): void {

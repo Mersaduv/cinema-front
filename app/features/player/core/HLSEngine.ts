@@ -64,26 +64,40 @@ export class HLSEngine implements PlaybackEngine {
           ? Math.min(config.steadyBufferTargetSeconds, 20)
           : config.steadyBufferTargetSeconds;
 
+    // Keep the first buffer tiny so TTFV wins over deep prebuffer on slow links.
     const initialBuffer = Math.min(
       config.initialBufferTargetSeconds,
       steadyBuffer,
+      performanceClass === "low" ? 4 : performanceClass === "medium" ? 6 : 8,
     );
+
+    // Assume weak uplink until real fragments prove otherwise (1Mbps ≈ 1e6 bit/s).
+    const preferFastStart = performanceClass !== "high";
+    const defaultBandwidthEstimate =
+      performanceClass === "low"
+        ? 180_000
+        : performanceClass === "medium"
+          ? 350_000
+          : 900_000;
 
     this.hls = new Hls({
       enableWorker: this.options.enableWorker ?? true,
       lowLatencyMode: false,
+      // Always begin at lowest rung; ABR ramps after first fragment.
       startLevel: 0,
       maxBufferLength: initialBuffer,
       maxMaxBufferLength: initialBuffer,
-      abrEwmaDefaultEstimate: 100_000,
+      abrEwmaDefaultEstimate: defaultBandwidthEstimate,
       abrBandWidthFactor: config.abrSafetyFactor,
       abrBandWidthUpFactor: config.abrUpgradeSafetyFactor,
-      startFragPrefetch: false,
-      backBufferLength: 15,
+      // Prefetch first fragment while parsing playlist — cuts TTFV.
+      startFragPrefetch: true,
+      backBufferLength: preferFastStart ? 6 : 12,
       capLevelToPlayerSize: true,
-      abrEwmaFastLive: 3.0,
-      abrEwmaSlowLive: 9.0,
-      testBandwidth: true,
+      abrEwmaFastLive: 2.5,
+      abrEwmaSlowLive: 8.0,
+      // Bandwidth probe delays first frame; estimator uses real frags instead.
+      testBandwidth: false,
       maxBufferHole: 0.5,
       ...createHlsNetworkingConfig(),
     });
@@ -100,7 +114,11 @@ export class HLSEngine implements PlaybackEngine {
         height: level.height ?? 0,
       }));
 
-      const coldStartLevel = this.abrController.selectColdStartLevel(levels);
+      // Keep startLevel at 0 for the first fragment (fast TTFV), then ABR takes over.
+      const coldStartLevel =
+        config.coldStartMaxLevel <= 0
+          ? 0
+          : this.abrController.selectColdStartLevel(levels);
       this.hls.startLevel = coldStartLevel;
       this.hls.nextLevel = coldStartLevel;
       this.coldStartDone = false;

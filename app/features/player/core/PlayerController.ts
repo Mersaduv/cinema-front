@@ -37,7 +37,11 @@ export type PlayerControllerSnapshot = {
 
 export type PlayerControllerCallbacks = {
   onSnapshot: (snapshot: PlayerControllerSnapshot) => void;
-  onPlaybackTick: (tick: { currentTime: number; isPlaying: boolean }) => void;
+  onPlaybackTick: (tick: {
+    currentTime: number;
+    isPlaying: boolean;
+    bufferedEnd?: number;
+  }) => void;
   onFsmTransition: (state: PlayerFsmState) => void;
   onSubtitleLines: (lines: string[]) => void;
   onRecoveryMessage: (message: string) => void;
@@ -60,6 +64,7 @@ export class PlayerController {
   private abortController: AbortController | null = null;
   private watchdogTimer: number | null = null;
   private recoveryAttempt = 0;
+  private fatalNetworkRetries = 0;
   private recoveryPhase: RecoveryPhase = "none";
   private lastKnownTime = 0;
   private lastKnownQuality = -1;
@@ -96,9 +101,11 @@ export class PlayerController {
       drm: this.currentSource?.drm ?? null,
       onLowBuffer: () => {
         this.transition("bufferStart");
+        this.emitSnapshot();
       },
       onBufferRecovered: () => {
         this.transition("bufferEnd");
+        this.emitSnapshot();
       },
     };
   }
@@ -141,6 +148,7 @@ export class PlayerController {
     this.bindVideoEvents(video);
     this.bindVisibilityHandler();
 
+    this.fatalNetworkRetries = 0;
     this.transition("load");
     this.startWatchdog();
 
@@ -158,6 +166,7 @@ export class PlayerController {
 
     this.softTeardownEngine();
     this.recoveryAttempt = 0;
+    this.fatalNetworkRetries = 0;
     this.recoveryPhase = "none";
     this.errorMessage = "";
     this.currentSource = mediaResolver.resolveSource(source);
@@ -247,15 +256,17 @@ export class PlayerController {
         this.sync.setManagedSubtitleUrl(resolved.subtitleUrl);
         this.managedSubtitleEnabled = true;
         engine.disableEmbeddedSubtitles();
-        try {
-          await this.sync.loadExternalSubtitles(
-            resolved.subtitleUrl,
-            this.abortController?.signal,
-          );
-          this.sync.startSubtitleLoop(this.callbacks.onSubtitleLines);
-        } catch {
-          // Subtitle load failure is non-fatal.
-        }
+        // Don't block first frame on subtitle download — load in parallel.
+        const subtitleUrl = resolved.subtitleUrl;
+        const signal = this.abortController?.signal;
+        void this.sync
+          .loadExternalSubtitles(subtitleUrl, signal)
+          .then(() => {
+            this.sync.startSubtitleLoop(this.callbacks.onSubtitleLines);
+          })
+          .catch(() => {
+            // Subtitle load failure is non-fatal.
+          });
       }
     }
   }
@@ -468,7 +479,11 @@ export class PlayerController {
   }
 
   setQuality(level: number): void {
-    this.lastKnownQuality = level;
+    // For native HLS, only persist after a successful levelSwitched — otherwise
+    // recovery re-applies a broken lock and loops into the fatal error overlay.
+    if (this.engineId !== "native-hls") {
+      this.lastKnownQuality = level;
+    }
     this.engine?.setQuality(level);
     this.emitSnapshot();
   }
@@ -636,12 +651,17 @@ export class PlayerController {
     this.eventBus.on("manifestParsed", () => {
       this.clearWatchdog();
       this.transition("manifestReady");
-      if (this.lastKnownQuality >= 0) {
+      // Avoid re-locking native quality during attach/recovery — it races Safari.
+      if (this.lastKnownQuality >= 0 && this.engineId !== "native-hls") {
         this.engine?.setQuality(this.lastKnownQuality);
       }
     });
 
-    this.eventBus.on("levelSwitched", () => {
+    this.eventBus.on("levelSwitched", (payload) => {
+      const level = (payload as { level?: number } | undefined)?.level;
+      if (typeof level === "number") {
+        this.lastKnownQuality = level;
+      }
       this.emitSnapshot();
     });
 
@@ -657,6 +677,13 @@ export class PlayerController {
       }
 
       if (type === "networkError") {
+        this.fatalNetworkRetries += 1;
+        // Mobile: Mixed Content / blocked segments used to spin forever on recoverNetwork alone.
+        if (this.fatalNetworkRetries >= 3) {
+          this.fatalNetworkRetries = 0;
+          void this.runRecovery("retry");
+          return;
+        }
         this.engine?.recoverNetwork();
         return;
       }
@@ -698,22 +725,54 @@ export class PlayerController {
     };
 
     const onPause = () => {
+      // Native quality lock reloads <video> with an intentional pause — skip FSM thrash.
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
       this.transition("pause");
       void this.sync.audio.syncPlayState();
       this.emitSnapshot();
     };
 
     const onWaiting = () => {
+      // Native quality switches reload the element — ignore transient waits.
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
       this.transition("bufferStart");
       this.emitSnapshot();
     };
 
     const onPlaying = () => {
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
       this.transition("bufferEnd");
       this.recoveryPhase = "none";
       this.recoveryAttempt = 0;
       this.errorMessage = "";
       this.emitSnapshot();
+    };
+
+    const onStalled = () => {
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      this.transition("bufferStart");
+      this.emitSnapshot();
+    };
+
+    const onProgress = () => {
+      // Progressive MP4 grows TimeRanges on `progress`; keep the seek-bar buffer in sync.
+      this.updateBufferHealth();
+      this.callbacks.onPlaybackTick({
+        currentTime: video.currentTime,
+        isPlaying: !video.paused,
+        bufferedEnd: this.readBufferedEnd(),
+      });
     };
 
     const onTimeUpdate = () => {
@@ -724,17 +783,32 @@ export class PlayerController {
       this.callbacks.onPlaybackTick({
         currentTime: video.currentTime,
         isPlaying: !video.paused,
+        bufferedEnd: this.readBufferedEnd(),
       });
       this.updateBufferHealth();
       this.emitFullSnapshotThrottled();
     };
 
     const onSeeking = () => {
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
       this.transition("seekStart");
+      this.emitSnapshot();
     };
 
     const onSeeked = () => {
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
       this.transition("seekEnd");
+      // MP4 seeks into unbuffered regions often skip a reliable `waiting` event.
+      if (
+        video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA ||
+        this.readBufferAhead() < this.config.lowBufferThresholdSeconds
+      ) {
+        this.transition("bufferStart");
+      }
       this.engine?.syncQualityAfterSeek();
       this.sync.audio.hardResync();
       this.emitSnapshot();
@@ -748,6 +822,14 @@ export class PlayerController {
     const onVolumeChange = () => this.emitSnapshot();
 
     const onError = () => {
+      // Quality lock reloads <video> — Safari often emits a transient error; ignore it.
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
+      // Screen lock / background: iOS suspends media and may fire error; wait for foreground.
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
       void this.runRecovery("watchdog");
     };
 
@@ -757,6 +839,8 @@ export class PlayerController {
     video.addEventListener("pause", onPause);
     video.addEventListener("waiting", onWaiting);
     video.addEventListener("playing", onPlaying);
+    video.addEventListener("stalled", onStalled);
+    video.addEventListener("progress", onProgress);
     video.addEventListener("timeupdate", onTimeUpdate);
     video.addEventListener("seeking", onSeeking);
     video.addEventListener("seeked", onSeeked);
@@ -771,6 +855,8 @@ export class PlayerController {
       video.removeEventListener("pause", onPause);
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("playing", onPlaying);
+      video.removeEventListener("stalled", onStalled);
+      video.removeEventListener("progress", onProgress);
       video.removeEventListener("timeupdate", onTimeUpdate);
       video.removeEventListener("seeking", onSeeking);
       video.removeEventListener("seeked", onSeeked);
@@ -782,18 +868,91 @@ export class PlayerController {
 
   private bindVisibilityHandler(): void {
     this.visibilityHandler = () => {
-      if (document.visibilityState === "visible" && this.video) {
-        const rs = this.video.readyState;
-        if (rs < HTMLMediaElement.HAVE_FUTURE_DATA && !this.video.paused) {
-          this.callbacks.onRecoveryMessage("بازگردانی پخش...");
-          void this.runRecovery("retry");
-        } else if (this.video.paused === false && this.video.readyState >= 2) {
-          void this.video.play().catch(() => undefined);
-        }
+      if (document.visibilityState !== "visible" || !this.video) {
+        return;
+      }
+
+      if (this.engine?.isSwitchingQuality?.()) {
+        return;
+      }
+
+      if (this.fsm.getState() === "error") {
+        return;
+      }
+
+      const video = this.video;
+      const needsReload =
+        Boolean(video.error) ||
+        video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE ||
+        video.readyState === HTMLMediaElement.HAVE_NOTHING;
+
+      if (needsReload) {
+        this.callbacks.onRecoveryMessage("بازگردانی پخش...");
+        void this.softResumeFromBackground();
+        return;
+      }
+
+      if (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA && !video.paused) {
+        this.callbacks.onRecoveryMessage("بازگردانی پخش...");
+        void this.softResumeFromBackground();
+        return;
+      }
+
+      if (!video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        void video.play().catch(() => undefined);
       }
     };
 
     document.addEventListener("visibilitychange", this.visibilityHandler);
+  }
+
+  /**
+   * Gentle resume after iOS screen-lock / tab background — avoids burning
+   * through hard recovery retries into the fatal error overlay.
+   */
+  private async softResumeFromBackground(): Promise<void> {
+    if (!this.video || !this.currentSource) {
+      return;
+    }
+
+    if (this.engine?.isSwitchingQuality?.()) {
+      return;
+    }
+
+    const time = this.lastKnownTime;
+    const state = this.fsm.getState();
+    const shouldPlay =
+      state !== "paused" && state !== "ended" && state !== "error";
+
+    try {
+      this.engine?.recoverNetwork();
+
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 250);
+      });
+
+      if (!this.video) {
+        return;
+      }
+
+      if (time > 0.5) {
+        try {
+          this.video.currentTime = time;
+        } catch {
+          // ignore seek until metadata
+        }
+      }
+
+      if (shouldPlay) {
+        await this.play();
+      }
+
+      this.recoveryAttempt = 0;
+      this.recoveryPhase = "none";
+      this.emitSnapshot();
+    } catch {
+      void this.runRecovery("retry");
+    }
   }
 
   private startWatchdog(): void {
@@ -873,8 +1032,6 @@ export class PlayerController {
       return;
     }
 
-    this.lastKnownQuality = quality;
-
     const policyResult = resolveRecoveryPlaybackPolicy(
       detectDeviceCapabilities({ video: this.video }),
       mediaResolver.toPlaybackManifest(this.currentSource),
@@ -886,15 +1043,36 @@ export class PlayerController {
       return;
     }
 
+    // Native quality locks are fragile after a failure — recover on ABR master.
+    if (policyResult.policy.engineId === "native-hls") {
+      this.lastKnownQuality = -1;
+    } else {
+      this.lastKnownQuality = quality;
+    }
+
     const engine = this.mountEngine(policyResult.policy.engineId);
     logEngineLifecycle("attached", policyResult.policy.engineId, {
       recoveryAttempt: this.recoveryAttempt,
     });
     engine.attach(this.video, policyResult.policy.manifestUrl);
 
-    this.video.currentTime = resumeTime;
+    // Seek only after metadata when possible — early seek on empty media races iOS.
+    if (resumeTime > 0.5) {
+      const onMeta = () => {
+        this.video?.removeEventListener("loadedmetadata", onMeta);
+        if (this.video) {
+          try {
+            this.video.currentTime = resumeTime;
+          } catch {
+            // ignore
+          }
+        }
+      };
+      this.video.addEventListener("loadedmetadata", onMeta);
+    }
 
-    if (quality >= 0) {
+    // Never re-lock native quality during recovery — that loops into the fatal overlay.
+    if (quality >= 0 && policyResult.policy.engineId !== "native-hls") {
       engine.setQuality(quality);
     }
 
@@ -908,6 +1086,7 @@ export class PlayerController {
     this.emitSnapshot();
   }
 
+  /** End of the buffered range that contains the playhead (progressive-safe). */
   private readBufferedEnd(): number {
     if (!this.video) {
       return 0;
@@ -919,7 +1098,39 @@ export class PlayerController {
         return 0;
       }
 
+      const t = this.video.currentTime;
+      for (let i = 0; i < buffered.length; i += 1) {
+        const start = buffered.start(i);
+        const end = buffered.end(i);
+        if (t >= start - 0.25 && t <= end + 0.05) {
+          return end;
+        }
+      }
+
+      // Seeked ahead of downloaded bytes — report furthest end so the bar still grows.
       return buffered.end(buffered.length - 1);
+    } catch {
+      return 0;
+    }
+  }
+
+  /** Seconds of contiguous media buffered ahead of the playhead. */
+  private readBufferAhead(): number {
+    if (!this.video) {
+      return 0;
+    }
+
+    try {
+      const buffered = this.video.buffered;
+      const t = this.video.currentTime;
+      for (let i = 0; i < buffered.length; i += 1) {
+        const start = buffered.start(i);
+        const end = buffered.end(i);
+        if (t >= start - 0.25 && t <= end + 0.05) {
+          return Math.max(0, end - t);
+        }
+      }
+      return 0;
     } catch {
       return 0;
     }
@@ -931,13 +1142,7 @@ export class PlayerController {
     }
 
     try {
-      const buffered = this.video.buffered;
-      if (buffered.length === 0) {
-        return;
-      }
-
-      const end = buffered.end(buffered.length - 1);
-      const ahead = end - this.video.currentTime;
+      const ahead = this.readBufferAhead();
       this.engine?.updateBufferHealth(ahead);
     } catch {
       // SourceBuffer may be torn down during HLS recovery or destroy.

@@ -149,15 +149,16 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   maxRecoveryRetries: 8,
   controlsHideDelayMs: 3000,
   /** Longer auto-hide on touch devices so controls stay tappable. */
-  mobileControlsHideDelayMs: 6000,
+  mobileControlsHideDelayMs: 10_000,
   prefetchThresholdSeconds: 120,
-  initialBufferTargetSeconds: 3,
+  // Short first buffer → first frame sooner; expands after playback starts.
+  initialBufferTargetSeconds: 2.5,
   steadyBufferTargetSeconds: 30,
-  lowBufferThresholdSeconds: 3,
+  lowBufferThresholdSeconds: 2.5,
   abrSafetyFactor: 0.85,
   abrUpgradeSafetyFactor: 0.7,
   coldStartLevel: 0,
-  coldStartMaxLevel: 2,
+  coldStartMaxLevel: 1,
 };
 
 export type AbrPhase = "cold-start" | "ramp-up" | "steady";

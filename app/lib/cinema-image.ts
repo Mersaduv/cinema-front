@@ -41,13 +41,67 @@ export type NormalizedImageInput = {
 
 const TMDB_HOST_PATTERN = /image\.tmdb\.org/i;
 
-const IMAGE_BASE_URL = (
-  process.env.NEXT_PUBLIC_CINEMA_IMAGE_BASE_URL ||
-  process.env.NEXT_PUBLIC_CDN_ORIGIN ||
-  ""
-)
-  .trim()
-  .replace(/\/$/, "");
+function resolveConfiguredImageBaseUrl(): string {
+  const raw = (
+    process.env.NEXT_PUBLIC_CINEMA_IMAGE_BASE_URL ||
+    process.env.NEXT_PUBLIC_CDN_ORIGIN ||
+    ""
+  )
+    .trim()
+    .replace(/\/$/, "");
+
+  if (!raw) {
+    return "";
+  }
+
+  try {
+    const parsed = new URL(raw);
+    // Never emit http://cinema.af asset bases on an HTTPS site (Mixed Content).
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "cinema.af" ||
+        parsed.hostname.endsWith(".cinema.af"))
+    ) {
+      parsed.protocol = "https:";
+      return parsed.origin;
+    }
+  } catch {
+    return raw;
+  }
+
+  return raw;
+}
+
+const IMAGE_BASE_URL = resolveConfiguredImageBaseUrl();
+
+/** Prefer same-origin / https for cinema.af so prefetch/img never trip Mixed Content. */
+export function toClientSafeAssetUrl(
+  url: string | null | undefined,
+): string | null {
+  const normalized = normalizeImageUrl(url);
+  if (!normalized) {
+    return null;
+  }
+
+  if (!/^http:\/\//i.test(normalized)) {
+    return normalized;
+  }
+
+  try {
+    const parsed = new URL(normalized);
+    if (
+      parsed.hostname === "cinema.af" ||
+      parsed.hostname.endsWith(".cinema.af")
+    ) {
+      parsed.protocol = "https:";
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+
+  return normalized;
+}
 
 export const IMAGE_SIZES: Record<ImageUsage, string> = {
   /* Aligned with cqw poster system (~13.2% desktop / ~22% tablet / ~42% mobile) */

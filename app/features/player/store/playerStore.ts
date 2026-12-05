@@ -64,7 +64,11 @@ export type PlayerStoreState = {
 
 export type PlayerStoreActions = {
   applySnapshot: (partial: Partial<PlayerStoreState>) => void;
-  applyPlaybackTick: (tick: { currentTime: number; isPlaying: boolean }) => void;
+  applyPlaybackTick: (tick: {
+    currentTime: number;
+    isPlaying: boolean;
+    bufferedEnd?: number;
+  }) => void;
   setShowControls: (show: boolean) => void;
   setOpenMenu: (menu: MenuKey) => void;
   setSubtitlePanel: (panel: SubtitlePanel) => void;
@@ -177,13 +181,24 @@ export const usePlayerStore = create<PlayerStoreState & PlayerStoreActions>(
 
     applySnapshot: (partial) => set((state) => ({ ...state, ...partial })),
 
-    applyPlaybackTick: ({ currentTime, isPlaying }) =>
+    applyPlaybackTick: ({ currentTime, isPlaying, bufferedEnd }) =>
       set((state) => {
-        if (state.currentTime === currentTime && state.isPlaying === isPlaying) {
+        const nextBuffered =
+          typeof bufferedEnd === "number" ? bufferedEnd : state.bufferedEnd;
+        if (
+          state.currentTime === currentTime &&
+          state.isPlaying === isPlaying &&
+          state.bufferedEnd === nextBuffered
+        ) {
           return state;
         }
 
-        return { ...state, currentTime, isPlaying };
+        return {
+          ...state,
+          currentTime,
+          isPlaying,
+          bufferedEnd: nextBuffered,
+        };
       }),
 
     setShowControls: (showControls) => set({ showControls }),
@@ -302,7 +317,8 @@ export const usePlayerStore = create<PlayerStoreState & PlayerStoreActions>(
 export const selectIsLoading = (s: PlayerStoreState) =>
   s.fsmState === "loading" ||
   s.fsmState === "buffering" ||
-  s.fsmState === "recovering";
+  s.fsmState === "recovering" ||
+  s.fsmState === "seeking";
 
 export const selectBufferedPercent = (s: PlayerStoreState) =>
   s.duration > 0 ? Math.min(100, (s.bufferedEnd / s.duration) * 100) : 0;

@@ -6,8 +6,11 @@ import useSWR from "swr";
 import { moviesService, type PublicMovie } from "../../../lib/movies";
 import { seriesService, type PublicSeries } from "../../../lib/series";
 import {
-  fetchMoviePlaybackBootstrap,
-  fetchSeriesPlaybackBootstrap,
+  movieBootstrapKey,
+  peekPlaybackBootstrap,
+  preloadMovieBootstrap,
+  preloadSeriesBootstrap,
+  seriesBootstrapKey,
 } from "../../../lib/watch-bootstrap";
 import type { SeriesPlaybackContext } from "../../../features/player/types/player.types";
 
@@ -153,18 +156,36 @@ export function useWatchData(
       requestPolicy: "cache-first",
     });
 
+  const movieCacheKey =
+    !isSeriesPlayback && slug ? movieBootstrapKey(slug) : null;
+  const episodeCacheKey =
+    isSeriesPlayback && slug
+      ? seriesBootstrapKey(slug, seasonNumber, episodeNumber)
+      : null;
+
+  // Join the in-flight warmup promise from detail/hero — never double-fetch playback API.
   const { data: movieBootstrap } = useSWR(
-    !isSeriesPlayback && slug ? `watch-bootstrap:movie:${slug}` : null,
-    () => fetchMoviePlaybackBootstrap(slug),
-    { revalidateOnFocus: false, dedupingInterval: 120_000 },
+    movieCacheKey ? `watch-bootstrap:${movieCacheKey}` : null,
+    () => preloadMovieBootstrap(slug),
+    {
+      revalidateOnFocus: false,
+      dedupingInterval: 120_000,
+      fallbackData: movieCacheKey
+        ? peekPlaybackBootstrap(movieCacheKey)
+        : undefined,
+    },
   );
 
   const { data: episodeBootstrap } = useSWR(
-    isSeriesPlayback && slug
-      ? `watch-bootstrap:series:${slug}:${seasonNumber}:${episodeNumber}`
-      : null,
-    () => fetchSeriesPlaybackBootstrap(slug, seasonNumber, episodeNumber),
-    { revalidateOnFocus: false, dedupingInterval: 120_000 },
+    episodeCacheKey ? `watch-bootstrap:${episodeCacheKey}` : null,
+    () => preloadSeriesBootstrap(slug, seasonNumber, episodeNumber),
+    {
+      revalidateOnFocus: false,
+      dedupingInterval: 120_000,
+      fallbackData: episodeCacheKey
+        ? peekPlaybackBootstrap(episodeCacheKey)
+        : undefined,
+    },
   );
 
   const bootstrapMovieHls = movieBootstrap?.hls_url?.trim() || null;

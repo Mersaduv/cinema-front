@@ -25,7 +25,7 @@ function trimTrailingSlashes(value: string) {
   return value.replace(/\/+$/u, "");
 }
 
-/** e.g. cinema.af/content2/... → http://cinema.af/content2/... */
+/** e.g. cinema.af/content2/... → https://cinema.af/content2/... */
 export function coerceRemoteMediaUrl(input: string): string {
   const trimmed = input.trim();
 
@@ -33,16 +33,33 @@ export function coerceRemoteMediaUrl(input: string): string {
     return trimmed;
   }
 
-  if (/^https?:\/\//iu.test(trimmed)) {
+  if (/^https:\/\//iu.test(trimmed)) {
+    return trimmed;
+  }
+
+  // Legacy http://cinema.af must become https after TLS cutover (mobile Mixed Content).
+  if (/^http:\/\//iu.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (
+        parsed.hostname === "cinema.af" ||
+        parsed.hostname.endsWith(".cinema.af")
+      ) {
+        parsed.protocol = "https:";
+        return parsed.toString();
+      }
+    } catch {
+      return trimmed;
+    }
     return trimmed;
   }
 
   if (trimmed.startsWith("//")) {
-    return `http:${trimmed}`;
+    return `https:${trimmed}`;
   }
 
   if (/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?:[:/]|$)/iu.test(trimmed)) {
-    return `http://${trimmed.replace(/^\/+/u, "")}`;
+    return `https://${trimmed.replace(/^\/+/u, "")}`;
   }
 
   return trimmed;

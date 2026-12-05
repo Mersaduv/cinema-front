@@ -2,7 +2,11 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { clamp, formatSeconds } from "../utils/format";
-import { selectBufferedPercent, usePlayerStore } from "../store/playerStore";
+import {
+  selectBufferedPercent,
+  selectIsLoading,
+  usePlayerStore,
+} from "../store/playerStore";
 import type { PlayerFsmState } from "../types/player.types";
 
 type SeekBarProps = {
@@ -10,6 +14,8 @@ type SeekBarProps = {
   onSeekPreview?: (time: number) => void;
   onDragStart?: () => void;
   onDragEnd?: () => void;
+  /** Tighter track + hide helper copy (phone landscape chrome). */
+  compact?: boolean;
 };
 
 function SeekBarComponent({
@@ -17,11 +23,13 @@ function SeekBarComponent({
   onSeekPreview,
   onDragStart,
   onDragEnd,
+  compact = false,
 }: SeekBarProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const duration = usePlayerStore((s) => s.duration);
   const currentTime = usePlayerStore((s) => s.currentTime);
   const fsmState = usePlayerStore((s) => s.fsmState);
+  const isLoading = usePlayerStore(selectIsLoading);
   const bufferedPercent = usePlayerStore(selectBufferedPercent);
 
   const [isDragging, setIsDragging] = useState(false);
@@ -119,8 +127,15 @@ function SeekBarComponent({
     return () => window.removeEventListener("touchmove", preventScroll);
   }, [isDragging]);
 
-  const isSeekBuffering =
-    !isDragging && (fsmState as PlayerFsmState) === "seeking";
+  const state = fsmState as PlayerFsmState;
+  // Mid-playback stalls / seeks — not the initial idle shell (handled by LoadingOverlay).
+  const isTrackBuffering =
+    !isDragging &&
+    (isLoading ||
+      state === "buffering" ||
+      state === "loading" ||
+      state === "recovering" ||
+      state === "seeking");
 
   return (
     <div className="group relative w-full py-1">
@@ -143,13 +158,18 @@ function SeekBarComponent({
         aria-valuemin={0}
         aria-valuemax={duration}
         aria-valuenow={displayPosition}
+        aria-busy={isTrackBuffering}
         onPointerDown={handlePointerDown}
         onMouseMove={(event) => {
           setHoverPosition(getTimeFromClientX(event.clientX));
         }}
         onMouseLeave={() => setHoverPosition(null)}
         className={`relative touch-none cursor-pointer rounded-full bg-[#3a3a3a] transition-all duration-150 ${
-          isDragging ? "h-3.5" : "h-2.5 group-hover:h-3 md:h-1.5 md:group-hover:h-2.5"
+          isDragging
+            ? "h-3.5"
+            : compact
+              ? "h-1.5 group-hover:h-2"
+              : "h-2.5 group-hover:h-3 md:h-1.5 md:group-hover:h-2.5"
         }`}
       >
         <div
@@ -176,23 +196,26 @@ function SeekBarComponent({
             style={{ width: `${(dragPosition / duration) * 100}%` }}
           />
         ) : null}
+
+        {/* Playhead spinner — shows mid-playback stalls so the UI never looks frozen. */}
+        {isTrackBuffering ? (
+          <div
+            className="pointer-events-none absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2"
+            style={{ left: `${Math.max(displayPercent, 1)}%` }}
+            aria-hidden
+          >
+            <span className="relative flex h-5 w-5 items-center justify-center">
+              <span className="absolute inset-0 rounded-full bg-black/55" />
+              <span className="relative h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-[#f5c518]" />
+            </span>
+          </div>
+        ) : null}
       </div>
 
-      {isSeekBuffering ? (
-        <div className="mt-1 flex justify-center gap-1">
-          <div
-            className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#F5C518]"
-            style={{ animationDelay: "0ms" }}
-          />
-          <div
-            className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#F5C518]"
-            style={{ animationDelay: "150ms" }}
-          />
-          <div
-            className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#F5C518]"
-            style={{ animationDelay: "300ms" }}
-          />
-        </div>
+      {isTrackBuffering && !compact ? (
+        <p className="mt-1.5 text-center text-[11px] font-medium text-white/55">
+          در حال آماده‌سازی پخش…
+        </p>
       ) : null}
     </div>
   );

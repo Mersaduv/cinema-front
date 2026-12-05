@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import ContentListSlider from "../catalog/ContentListSlider";
 import { SeriesStackShell } from "../catalog/SeriesPosterStack";
 import { EpisodeStillImage } from "../images";
+import InstantDetailLink from "../navigation/InstantDetailLink";
 import { useSequentialLoadGate } from "../../hooks/useSequentialLoadGate";
 import { TV_CARD_FOCUS_CLASS, TV_FOCUS_RING_CLASS } from "../../lib/tv/focus";
 import { HiMiniPlay } from "react-icons/hi2";
@@ -21,7 +21,7 @@ export type LatestEpisodeCard = {
 };
 
 const LANDSCAPE_SLIDE_CLASS =
-  "shrink-0 snap-start w-[62%] min-w-[220px] max-w-[340px] sm:w-[44%] md:w-[34%] lg:w-[26%] xl:w-[22%]";
+  "shrink-0 md:snap-start w-[62%] min-w-[220px] max-w-[340px] sm:w-[44%] md:w-[34%] lg:w-[26%] xl:w-[22%]";
 
 export default function HomeLatestEpisodesRail({
   items,
@@ -56,13 +56,15 @@ export default function HomeLatestEpisodesRail({
               data-slider-slide
               className={LANDSCAPE_SLIDE_CLASS}
             >
-              <Link
+              <InstantDetailLink
                 href={href}
-                aria-label={label}
+                prefetch
+                scroll={false}
+                ariaLabel={label}
                 data-tv-focusable
                 data-tv-carousel-item
                 data-content-kind="series"
-                className={`group block rounded-xl ${TV_FOCUS_RING_CLASS}`}
+                className={`group block overflow-hidden rounded-xl ${TV_FOCUS_RING_CLASS}`}
               >
                 <SeriesStackShell variant="landscape">
                   <div
@@ -97,7 +99,7 @@ export default function HomeLatestEpisodesRail({
                   فصل {item.season_number} — قسمت {item.episode_number}
                   {item.title ? ` · ${item.title}` : ""}
                 </p>
-              </Link>
+              </InstantDetailLink>
             </div>
           );
         })}

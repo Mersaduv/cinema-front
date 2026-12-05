@@ -2,10 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import {
+  startTransition,
   useCallback,
   useEffect,
   useRef,
   useState,
+  type FocusEvent as ReactFocusEvent,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -15,6 +17,7 @@ import { HiChevronLeft, HiChevronRight } from "react-icons/hi2";
 import { arrowKeyToDirection, isArrowKey } from "../../lib/tv/focus";
 import { TV_FOCUS_RING_CLASS } from "../../lib/tv/focus";
 import { useIsTvCompat } from "../../hooks/useTvCapabilities";
+import { beginInstantNav } from "../../lib/navigation/instant-nav";
 import {
   SLIDER_SLIDE_CLASS,
   SLIDER_TRACK_GAP_CLASS,
@@ -23,10 +26,10 @@ import {
 export { SLIDER_SLIDE_CLASS };
 
 const DRAG_THRESHOLD_PX = 8;
-const TOUCH_TAP_SLOP_PX = 12;
-const TOUCH_SCROLL_SLOP_PX = 6;
-/** iOS can synthesize click after snap/momentum settles — keep suppress longer. */
-const CLICK_SUPPRESS_MS = 450;
+const TOUCH_TAP_SLOP_PX = 10;
+const TOUCH_SCROLL_SLOP_PX = 4;
+/** Block the synthetic click after we already navigated on touchend. */
+const CLICK_SUPPRESS_MS = 600;
 
 type ContentListSliderProps = {
   children: ReactNode;
@@ -147,6 +150,8 @@ export default function ContentListSlider({
   const touchGuardRef = useRef<TouchGuard | null>(null);
   const suppressClickRef = useRef(false);
   const suppressTimerRef = useRef(0);
+  const lockedScrollLeftRef = useRef<number | null>(null);
+  const navigatingRef = useRef(false);
   const [hasOverflow, setHasOverflow] = useState(false);
   const [canScrollStart, setCanScrollStart] = useState(false);
   const [canScrollEnd, setCanScrollEnd] = useState(false);
@@ -170,6 +175,55 @@ export default function ContentListSlider({
       suppressClickRef.current = false;
     }, ms);
   }, []);
+
+  const freezeScroll = useCallback(() => {
+    const element = trackRef.current;
+    if (!element) {
+      return;
+    }
+    lockedScrollLeftRef.current = element.scrollLeft;
+    element.style.scrollSnapType = "none";
+  }, []);
+
+  const restoreFrozenScroll = useCallback(() => {
+    const element = trackRef.current;
+    const locked = lockedScrollLeftRef.current;
+    if (!element || locked == null) {
+      return;
+    }
+    if (element.scrollLeft !== locked) {
+      element.scrollLeft = locked;
+    }
+  }, []);
+
+  const navigateToHref = useCallback(
+    (href: string) => {
+      if (navigatingRef.current) {
+        return;
+      }
+      navigatingRef.current = true;
+      freezeScroll();
+      armClickSuppress(CLICK_SUPPRESS_MS);
+
+      if (href.startsWith("http://") || href.startsWith("https://")) {
+        window.location.assign(href);
+        return;
+      }
+
+      // Shared instant-nav: card spinner + soft push + hard fallback.
+      beginInstantNav(href, (target) => {
+        startTransition(() => {
+          router.push(target, { scroll: false });
+        });
+      });
+
+      window.setTimeout(() => {
+        navigatingRef.current = false;
+        lockedScrollLeftRef.current = null;
+      }, 2500);
+    },
+    [armClickSuppress, freezeScroll, router],
+  );
 
   const updateScrollState = useCallback(() => {
     const element = trackRef.current;
@@ -198,21 +252,46 @@ export default function ContentListSlider({
       event.preventDefault();
     };
 
-    element.addEventListener("scroll", updateScrollState, { passive: true });
+    const onScroll = () => {
+      // Keep position frozen while navigating / after a tap so snap/loadMore can't jump.
+      if (lockedScrollLeftRef.current != null) {
+        restoreFrozenScroll();
+        return;
+      }
+      updateScrollState();
+    };
+
+    element.addEventListener("scroll", onScroll, { passive: true });
     element.addEventListener("dragstart", preventNativeDrag);
     window.addEventListener("resize", updateScrollState);
 
-    const observer = new ResizeObserver(updateScrollState);
+    let previousWidth = element.scrollWidth;
+    let previousLeft = element.scrollLeft;
+
+    const observer = new ResizeObserver(() => {
+      // Appending rail cards (loadMore) changes scrollWidth and can shift RTL offset.
+      if (
+        lockedScrollLeftRef.current == null &&
+        element.scrollWidth !== previousWidth
+      ) {
+        element.scrollLeft = previousLeft;
+      } else if (lockedScrollLeftRef.current != null) {
+        restoreFrozenScroll();
+      }
+      previousWidth = element.scrollWidth;
+      previousLeft = element.scrollLeft;
+      updateScrollState();
+    });
     observer.observe(element);
 
     return () => {
-      element.removeEventListener("scroll", updateScrollState);
+      element.removeEventListener("scroll", onScroll);
       element.removeEventListener("dragstart", preventNativeDrag);
       window.removeEventListener("resize", updateScrollState);
       observer.disconnect();
       window.clearTimeout(suppressTimerRef.current);
     };
-  }, [updateScrollState, children]);
+  }, [restoreFrozenScroll, updateScrollState, children]);
 
   const scrollByPage = useCallback(
     (direction: "start" | "end") => {
@@ -405,30 +484,8 @@ export default function ContentListSlider({
     }
   }, []);
 
-  const handleTouchEnd = useCallback(() => {
-    const element = trackRef.current;
-    const guard = touchGuardRef.current;
-
-    if (!element || !guard) {
-      return;
-    }
-
-    const scrollDelta = Math.abs(element.scrollLeft - guard.scrollLeft);
-
-    // Swipe or snap/momentum scroll — block the subsequent synthetic click.
-    if (guard.moved || scrollDelta > TOUCH_SCROLL_SLOP_PX) {
-      armClickSuppress();
-    }
-  }, [armClickSuppress]);
-
-  const handleClickCapture = useCallback(
-    (event: MouseEvent<HTMLDivElement>) => {
-      if (suppressClickRef.current) {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-
+  const handleTouchEnd = useCallback(
+    (event: ReactTouchEvent<HTMLDivElement>) => {
       const element = trackRef.current;
       const guard = touchGuardRef.current;
 
@@ -437,9 +494,76 @@ export default function ContentListSlider({
       }
 
       const scrollDelta = Math.abs(element.scrollLeft - guard.scrollLeft);
+      const isTap = !guard.moved && scrollDelta <= TOUCH_SCROLL_SLOP_PX;
+
+      // Swipe / momentum — block the synthetic click; leave scroll alone.
+      if (!isTap) {
+        armClickSuppress();
+        touchGuardRef.current = null;
+        return;
+      }
+
+      const href = guard.href ?? resolveLinkHref(event.target);
+      touchGuardRef.current = null;
+
+      if (!href) {
+        return;
+      }
+
+      // Navigate on touchend immediately — avoids focus scroll-into-view jump
+      // and opens the detail shell before the slow click event.
+      event.preventDefault();
+      navigateToHref(href);
+    },
+    [armClickSuppress, navigateToHref],
+  );
+
+  const handleFocusCapture = useCallback(
+    (_event: ReactFocusEvent<HTMLDivElement>) => {
+      // Mobile browsers scroll focused anchors into view → rail X jumps.
+      freezeScroll();
+      restoreFrozenScroll();
+      requestAnimationFrame(() => {
+        restoreFrozenScroll();
+        // Release freeze shortly if we did not navigate (keyboard/TV focus).
+        if (!navigatingRef.current) {
+          window.setTimeout(() => {
+            if (!navigatingRef.current) {
+              lockedScrollLeftRef.current = null;
+            }
+          }, 120);
+        }
+      });
+    },
+    [freezeScroll, restoreFrozenScroll],
+  );
+
+  const handleClickCapture = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      if (suppressClickRef.current || navigatingRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
+      const element = trackRef.current;
+      const guard = touchGuardRef.current;
+
+      // Desktop / non-touch path: still freeze scroll before Link focus settles.
+      if (!guard) {
+        const href = resolveLinkHref(event.target);
+        if (href) {
+          freezeScroll();
+        }
+        return;
+      }
+
+      const scrollDelta = Math.abs(
+        (element?.scrollLeft ?? guard.scrollLeft) - guard.scrollLeft,
+      );
       const clickHref = resolveLinkHref(event.target);
 
-      // Horizontal fling / snap jump under the finger → do not navigate.
+      // Horizontal fling under the finger → do not navigate.
       if (guard.moved || scrollDelta > TOUCH_SCROLL_SLOP_PX) {
         event.preventDefault();
         event.stopPropagation();
@@ -448,24 +572,16 @@ export default function ContentListSlider({
         return;
       }
 
-      // iOS Safari: click target can differ from the card that received touchstart.
-      if (guard.href && clickHref && guard.href !== clickHref) {
-        event.preventDefault();
-        event.stopPropagation();
-        touchGuardRef.current = null;
-        armClickSuppress(200);
-
-        if (guard.href.startsWith("http://") || guard.href.startsWith("https://")) {
-          window.location.assign(guard.href);
-        } else {
-          router.push(guard.href);
-        }
-        return;
-      }
-
+      const href = guard.href || clickHref;
+      event.preventDefault();
+      event.stopPropagation();
       touchGuardRef.current = null;
+
+      if (href) {
+        navigateToHref(href);
+      }
     },
-    [armClickSuppress, router],
+    [armClickSuppress, freezeScroll, navigateToHref],
   );
 
   const navShellClass =
@@ -491,17 +607,17 @@ export default function ContentListSlider({
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
+        onFocusCapture={handleFocusCapture}
         onClickCapture={handleClickCapture}
         className={[
-          // snap-proximity on small screens avoids iOS mandatory-snap jump under the finger.
-          // Width/gap come from .movie-rail-track + .movie-rail-slide (cqw) — never flex-grow.
+          // No snap on mobile — tap/focus + snap was jumping the rail past other cards.
           SLIDER_TRACK_GAP_CLASS,
-          "overflow-x-auto overscroll-x-contain pb-1 [-ms-overflow-style:none] [scrollbar-width:none] snap-x snap-proximity md:snap-mandatory [&::-webkit-scrollbar]:hidden",
+          "overflow-x-auto overscroll-x-contain pb-1 [-ms-overflow-style:none] [scrollbar-width:none] max-md:snap-none md:snap-x md:snap-mandatory [&::-webkit-scrollbar]:hidden",
           "[-webkit-overflow-scrolling:touch] [scroll-behavior:auto] md:[scroll-behavior:smooth]",
           "[&_a]:touch-manipulation [&_img]:pointer-events-none [&_img]:select-none [&_img]:[-webkit-user-drag:none]",
           isDragging ? "cursor-grabbing select-none" : "cursor-grab",
         ].join(" ")}
-        style={{ touchAction: "pan-x pan-y pinch-zoom" }}
+        style={{ touchAction: "pan-x pan-y pinch-zoom", overflowAnchor: "none" }}
       >
         {children}
       </div>

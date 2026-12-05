@@ -5,18 +5,21 @@ import type {
   EngineSubtitleTrack,
 } from "../types/player.types";
 
-/** Low-bitrate progressive MP4 fallback when streaming is unavailable. */
+/** Progressive MP4 playback — explicit buffer-health so seek-bar stalls match HLS UX. */
 export class ProgressiveEngine implements PlaybackEngine {
   readonly id = "progressive" as const;
 
   private video: HTMLVideoElement | null = null;
   private onLoadedMetadata: (() => void) | null = null;
+  private lowBufferMode = false;
 
   constructor(private readonly options: EngineOptions) {}
 
   attach(video: HTMLVideoElement, src: string): void {
     this.destroy();
     this.video = video;
+    this.lowBufferMode = false;
+    // Prefer early bytes; auto lets the browser keep downloading ahead of the playhead.
     video.preload = "auto";
     video.src = src;
 
@@ -36,6 +39,7 @@ export class ProgressiveEngine implements PlaybackEngine {
 
     this.video = null;
     this.onLoadedMetadata = null;
+    this.lowBufferMode = false;
   }
 
   getLevels(): EngineLevel[] {
@@ -82,7 +86,22 @@ export class ProgressiveEngine implements PlaybackEngine {
     this.recoverNetwork();
   }
 
-  updateBufferHealth(): void {}
+  updateBufferHealth(bufferedSeconds: number): void {
+    const { config } = this.options;
+    // Progressive has no ABR ladder — recover earlier than HLS so chrome unblocks sooner.
+    const recoverAt = Math.max(config.lowBufferThresholdSeconds + 0.75, 2.5);
+
+    if (bufferedSeconds < config.lowBufferThresholdSeconds && !this.lowBufferMode) {
+      this.lowBufferMode = true;
+      this.options.onLowBuffer?.();
+      return;
+    }
+
+    if (bufferedSeconds >= recoverAt && this.lowBufferMode) {
+      this.lowBufferMode = false;
+      this.options.onBufferRecovered?.();
+    }
+  }
 
   getBandwidthEstimate(): number {
     return 0;
